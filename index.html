@@ -187,6 +187,14 @@ rect.hb{fill:transparent}rect.hb:hover{fill:var(--soft)}
 .soon .tag{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;border:1px solid var(--warn);color:var(--warn);border-radius:999px;padding:2px 10px}
 .soon h2{font-family:var(--display);font-size:26px;margin:0;font-weight:600}
 .soon p{margin:0;color:var(--muted);max-width:62ch}
+.sorbar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.sorinfo{display:grid;gap:3px;font-size:13px;color:var(--muted);min-width:0}
+.sorinfo .k{display:inline-block;min-width:108px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.sorinfo b{color:var(--ink);font-weight:600}
+.modal.upm{width:min(720px,calc(100vw - 32px))}.modal.upm td{white-space:normal}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.modal.wide{width:min(1100px,calc(100vw - 32px));top:6vh;max-height:88vh}
+select.btn{font:inherit;font-size:13px;color:var(--ink)}
 #toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
 </style>
 <div id="toast" role="status"></div>
@@ -267,13 +275,13 @@ function exportRows(id){const t=T[id];const cols=t.xcols||t.cols;const out=[cols
   for(const n of leaves)out.push(cols.map(c=>{const v=n.v[c.k];if(v==null)return "";if(c.f==="r")return Math.round(v*100)/100;if(c.f==="p")return Math.round(v*10)/10;return v}));
   if(t.total&&!t.tree)out.push(cols.map((c,i)=>i===0?"Total":(t.total[c.k]??"")));
   return out}
-function fileName(id){const R=range();return `TenxYou_${T[id].file}_${R.s}_to_${R.e}`}
+function fileName(id){if(T[id].fname)return T[id].fname;const R=range();return `TenxYou_${T[id].file}_${R.s}_to_${R.e}`}
 function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 let xlsxP=null;function loadXlsx(){return xlsxP||(xlsxP=new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";s.onload=ok;s.onerror=no;document.head.appendChild(s)}))}
-async function doExport(id,kind){const rows=exportRows(id);
+async function doExport(id,kind,rowsIn,nameIn){const rows=rowsIn||exportRows(id);const fname=nameIn||fileName(id);
   if(kind==="copy"){const tsv=rows.map(r=>r.map(x=>String(x).replace(/\t|\n/g," ")).join("\t")).join("\n");try{await navigator.clipboard.writeText(tsv);toast(`Copied ${rows.length-1} rows. Paste into Excel.`)}catch(e){toast("Copy was blocked. Try Excel or CSV.")}return}
-  if(kind==="csv"){const csv=rows.map(r=>r.map(x=>{const s=String(x);return /[",\n]/.test(s)||/^\d{12,14}$/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(",")).join("\r\n");download(new Blob(["﻿"+csv],{type:"text/csv"}),fileName(id)+".csv");toast("CSV download started");return}
-  try{await loadXlsx();const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Data");XLSX.writeFile(wb,fileName(id)+".xlsx");toast("Excel download started")}catch(e){toast("Couldn't build the Excel file. Try CSV.")}}
+  if(kind==="csv"){const csv=rows.map(r=>r.map(x=>{const s=String(x);return /[",\n]/.test(s)||/^\d{12,14}$/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(",")).join("\r\n");download(new Blob(["﻿"+csv],{type:"text/csv"}),fname+".csv");toast("CSV download started");return}
+  try{await loadXlsx();const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Data");XLSX.writeFile(wb,fname+".xlsx");toast("Excel download started")}catch(e){toast("Couldn't build the Excel file. Try CSV.")}}
 
 /* ---------- tooltip + charts ---------- */
 const tip=$("#tip");
@@ -361,7 +369,7 @@ const chFile=ch=>ch==null?"All":ch===OTHER?"Other_B2B":CH[ch];
 function lanes(){const tabs=[["overview","All marketplaces",null],...CH.map((c,i)=>[c,c,i]),["Other",OTHER_NAME,OTHER]];
   $("#lanes").innerHTML=tabs.map(([k,l,i])=>`<button class="lane" role="tab" aria-selected="${S.tab===k}" data-tab="${k}" type="button">${i!==null?`<span class="sw" style="background:${COLORS[i]}"></span>`:""}${l}</button>`).join("")}
 function periodUI(){document.querySelectorAll("#period .chip").forEach(c=>c.setAttribute("aria-pressed",c.dataset.p===S.p));$("#customBox").hidden=!S.cOpen;if(S.from){$("#dFrom").value=S.from;$("#dTo").value=S.to}const cc=$("#period [data-p=custom]");cc.textContent=S.p==="custom"&&S.from?`Custom · ${fmtD(S.from)} – ${fmtD(S.to)}`:"Custom"}
-const SUBS={drop:"Dropship",sor:"SOR",po:"POs"};
+const SUBS={tot:"Total sell-through",drop:"Dropship",sor:"SOR",po:"POs"};
 const ENT=["Myntra Jabong","Flipkart India","Cocoblu Retail","",""];
 const basisHint=()=>S.incC?"Includes cancelled orders":"Net of cancellations";
 const basisNote=()=>S.incC?"Includes cancelled orders. Cancelled units are also shown in their own column.":"Net of cancellations. Cancelled orders are shown in their own columns.";
@@ -370,15 +378,16 @@ function incSeg(){return `<div class="seg" role="group" aria-label="Cancelled or
 function save(){try{localStorage.setItem("mpsales2",JSON.stringify({tab:S.tab,p:S.p,sub:S.sub,cols:S.cols,pv:S.pv,pm:S.pm,incC:S.incC,collapsed:S.collapsed,hm:S.hm}))}catch(e){}}
 function render(){lanes();periodUI();const R=range();
   const isOther=S.tab==="Other",isAll=S.tab==="overview";const ch=isAll?null:isOther?OTHER:CH.indexOf(S.tab);
-  const subs=isOther?["po"]:S.tab==="Scapia"?["drop"]:["drop","sor","po"];const sub=subs.includes(S.sub[S.tab])?S.sub[S.tab]:subs[0];
-  const showF=sub==="drop";const b3=$("#bar3");b3.hidden=!showF;
-  b3.innerHTML=showF?`${catFilter()}${incSeg()}<span class="subnote">Both filters apply to every number below. Values include GST.</span>`:"";
+  const subs=isOther?["po"]:S.tab==="Scapia"?["drop"]:sorOn(ch)?["tot","drop","sor","po"]:["drop","sor","po"];const sub=subs.includes(S.sub[S.tab])?S.sub[S.tab]:subs[0];
+  const sorLive=sub==="sor"&&sorOn(ch);const showF=sub==="drop"||sub==="tot"||sorLive;const b3=$("#bar3");b3.hidden=!showF;
+  b3.innerHTML=sorLive?`${catFilter()}<span class="subnote">Value = units × the selling price Myntra showed on each sale date, incl. GST.</span>`:showF?`${catFilter()}${incSeg()}<span class="subnote">Both filters apply to every number below. Values include GST.</span>`:"";
   let h="";
-  if(sub){const notes={drop:"Customer orders the marketplace passes to us to ship",sor:"What they sell from their own warehouse, out of stock we supplied",po:isAll?"What we billed against bulk POs, Myntra + Flipkart + Amazon combined":"What we billed against bulk POs: every Sales Invoice to the listed customers, with or without a Sales Order"};
-    h+=`<div class="sub" role="tablist">${subs.length>1?subs.map(s=>`<button class="subtab" role="tab" data-sub="${s}" aria-selected="${sub===s}" type="button">${SUBS[s]}${s==="sor"?' <span class="muted" style="font-size:11px">soon</span>':""}</button>`).join(""):""}<span class="subnote" style="${subs.length>1?"":"margin-left:0"}">${notes[sub]}</span>${sub==="po"&&ch!=null?`<button class="btn custbtn" type="button" data-custopen="1">Add / view customers <span class="muted">· ${(S.cust[ch]||[]).length}</span></button>`:""}</div>`}
-  if(sub!=="sor")h+=`<div class="rangeline"><h1>${chName(ch)} ${SUBS[sub]} · ${R.label}</h1><span>${fmtD(R.s,{day:"numeric",month:"short",year:"numeric"})}${R.s!==R.e?" – "+fmtD(R.e,{day:"numeric",month:"short",year:"numeric"}):""}${S.p==="today"?" · up to "+ASOF.slice(11):""} · compared with ${R.prev.label}</span></div>`;
-  h+=sub==="sor"?sorSoon(chName(ch)):sub==="po"?poView(R,ch):isAll?overview(R):dropView(R,ch);
+  if(sub){const notes={tot:isAll?"Dropship from every marketplace + Myntra SOR, day by day":"Dropship + SOR: everything Myntra sold to customers, day by day",drop:"Customer orders the marketplace passes to us to ship",sor:isAll?"Myntra only for now: what Myntra sells from its own warehouse, out of stock we supplied":"What they sell from their own warehouse, out of stock we supplied",po:isAll?"What we billed against bulk POs, Myntra + Flipkart + Amazon combined":"What we billed against bulk POs: every Sales Invoice to the listed customers, with or without a Sales Order"};
+    h+=`<div class="sub" role="tablist">${subs.length>1?subs.map(s=>`<button class="subtab" role="tab" data-sub="${s}" aria-selected="${sub===s}" type="button">${SUBS[s]}${s==="sor"&&!sorOn(ch)?' <span class="muted" style="font-size:11px">soon</span>':""}</button>`).join(""):""}<span class="subnote" style="${subs.length>1?"":"margin-left:0"}">${notes[sub]}</span>${sub==="po"&&ch!=null?`<button class="btn custbtn" type="button" data-custopen="1">Add / view customers <span class="muted">· ${(S.cust[ch]||[]).length}</span></button>`:""}</div>`}
+  if(sub!=="sor"||sorLive)h+=`<div class="rangeline"><h1>${sorLive?"Myntra":chName(ch)} ${SUBS[sub]} · ${R.label}</h1><span>${fmtD(R.s,{day:"numeric",month:"short",year:"numeric"})}${R.s!==R.e?" – "+fmtD(R.e,{day:"numeric",month:"short",year:"numeric"}):""}${S.p==="today"?" · up to "+ASOF.slice(11):""} · compared with ${R.prev.label}</span></div>`;
+  h+=sub==="tot"?totalView(R,ch):sub==="sor"?(sorLive?sorView(R,ch)+`<input type="file" id="sorFile" accept=".csv,.xlsx,.xls" hidden><input type="file" id="catFile" accept=".csv,.xlsx,.xls" hidden>`:sorSoon(chName(ch))):sub==="po"?poView(R,ch):isAll?overview(R):dropView(R,ch);
   if(S.custOpen&&sub==="po"&&ch!=null)h+=custPanel(ch);
+  if(sorLive&&M){if(S.priceOpen)h+=priceModal();if(S.upl)h+=uploadModal();if(S.catUp)h+=catModal()}
   $("#main").innerHTML=h;const ni=$("#newCust");if(ni&&S.custOpen)ni.focus();bindTips($("#main"));save();
 }
 function panel(key,title,hint,right,body){const c=!!S.collapsed[key];
@@ -555,11 +564,318 @@ async function addCustomer(){const inp=$("#newCust"),err=$("#custErr");const v=(
   const k=poCount(v);
   try{await saveCust(ch,v,"add")}catch(e){return fail(e.message)}render();toast(k?`Added ${v}: ${k} invoices since 1 Apr`:`Added ${v}. No invoices under this name since 1 Apr yet.`)}
 
+/* ---------- Myntra SOR: uploaded sales reports × the price Myntra showed that day ---------- */
+// M.sales: [date, styleId, skuCode, qty, mrpTotal]; M.prices: [styleId, validFrom, price, mrp, oos] (rows only when something changed)
+let M=null,M_LOADING=false,M_ERR="",RUNNING=false;
+const sorOn=ch=>ch===0||ch==null;
+async function loadM(){if(M_LOADING)return;M_LOADING=true;
+  try{const r=await fetch("/api/myntra");if(r.status===401){location.replace("/login.html");return}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't load the Myntra SOR data");prepM(j);M=j;M_ERR=""}
+  catch(e){M_ERR=e.message||"Couldn't load the Myntra SOR data"}
+  M_LOADING=false;if(D)render()}
+function prepM(j){const H={};for(const [s,v,p,m,o] of j.prices)(H[s]||(H[s]=[])).push([v,p,m,o]);j.H=H;
+  j.runDates=j.runs.map(r=>r[0]).sort();j.runSet=new Set(j.runDates);j.run={};j.runs.forEach(r=>j.run[r[0]]=r);
+  j.cover=new Set();for(const u of j.uploads)for(let d=u[2];d<=u[3];d=addDays(d,1))j.cover.add(d);
+  j.CAT={};for(const [k,st,g,ic,sz,up] of (j.catalogue||[]))j.CAT[k]={s:st,g,ic,sz,up};
+  j.dayU={};for(const r of j.sales)j.dayU[r[0]]=(j.dayU[r[0]]||0)+r[3]}
+// price on day d = latest change on or before d; before the first check, the first price is used (estimated)
+function priceAt(s,d){const h=M.H[s];if(!h||!h.length)return null;let k=-1;for(let i=0;i<h.length;i++){if(h[i][0]<=d)k=i;else break}
+  const row=h[Math.max(k,0)];return{p:row[1],mrp:row[2],oos:row[3],from:row[0],est:k<0||!M.runSet.has(d),before:k<0}}
+const myCat=s=>{const st=M.styles[s];return st&&st[2]||"Other"};
+const myName=s=>{const st=M.styles[s];return st&&st[0]?st[0].replace(/^Ten x You\s+/i,""):"Style "+s};
+const myCol=s=>{const st=M.styles[s];return st&&st[3]||""};
+function sorRows(R){const out=[];for(const r of M.sales){if(r[0]<R.s||r[0]>R.e)continue;if(S.cat!=="All"&&myCat(r[1])!==S.cat)continue;
+  const pa=priceAt(r[1],r[0]);out.push({d:r[0],s:r[1],sku:r[2],q:r[3],mrp:r[4],p:pa?pa.p:null,v:pa?pa.p*r[3]:0,est:!pa||pa.est,none:!pa,pa})}return out}
+function sorAgg(rows){let u=0,v=0,mrp=0,ev=0,nu=0,pm=0;for(const r of rows){u+=r.q;v+=r.v;mrp+=r.mrp;if(!r.none)pm+=r.mrp;if(r.est)ev+=r.v;if(r.none)nu+=r.q}
+  return{units:u,val:v,mrp,estVal:ev,noPrice:nu,disc:pm?(1-v/pm)*100:null,asp:u-nu?v/(u-nu):null}}
+const nowIST=()=>new Date(Date.now()+(330+new Date().getTimezoneOffset())*6e4);
+function sorBar(){
+  const lastRun=M.runs[0],covered=[...M.cover].sort(),lastDay=covered[covered.length-1];
+  const t=nowIST(),today=M.today,late=t.getHours()*60+t.getMinutes()>=21*60+40;
+  let warn="";if(!lastRun)warn="No price check has run yet.";else if(late&&lastRun[0]<today)warn="Tonight's 9 pm price check hasn't run yet.";
+  if(lastRun&&lastRun[6])warn+=(warn?" ":"")+`Last check: ${lastRun[6]} of ${lastRun[4]} styles couldn't be read.`;
+  // gaps between the first and last uploaded day
+  const gaps=[];if(covered.length)for(let d=covered[0];d<lastDay;d=addDays(d,1))if(!M.cover.has(d))gaps.push(d);
+  return `<div class="sorbar"><div class="sorinfo">
+    <div><span class="k">Sales reports</span>${lastDay?`Uploaded up to <b>${fmtDay(lastDay)}</b> · ${covered.length} day${covered.length>1?"s":""}${gaps.length?` · <span class="down">${gaps.length} day${gaps.length>1?"s":""} missing: ${gaps.slice(0,4).map(d=>fmtD(d)).join(", ")}${gaps.length>4?"…":""}</span>`:""}`:"Nothing uploaded yet"}</div>
+    <div><span class="k">Catalogue</span>${(()=>{const c=catStats();return c.n?`${num(c.n)} Myntra SKUs · <b>${c.linkedPct.toFixed(0)}%</b> of units sold linked to our items${c.miss?` · <span class="down">${num(c.miss)} sold SKU${c.miss>1?"s":""} missing</span>`:""}`:`<span class="down">Not uploaded yet, so products show under Myntra names</span>`})()}</div>
+    <div><span class="k">Myntra prices</span>${lastRun?`Checked <b>${fmtD(lastRun[0])}, ${lastRun[2].slice(11)}</b> · ${lastRun[5]} styles · ${lastRun[7]} changed`:"Not checked yet"}${warn?` · <span class="down">${esc(warn)}</span>`:""}</div></div>
+    <div class="tools" style="margin-left:auto"><details class="picker"><summary>Catalogue</summary><div class="menu"><button type="button" data-catup="1">Upload catalogue</button><button type="button" data-cattpl="1">Download template</button><button type="button" data-catmiss="1">Download missing SKUs${(()=>{const m=catStats().miss;return m?` (${m})`:""})()}</button><div class="mn">Links Myntra SKU codes to our items by GTIN. Fill in the missing SKUs file and upload it to link them.</div></div></details><button class="btn" type="button" data-prices="1">Prices by day</button><button class="btn primary" type="button" data-sorup="1">Upload sales report</button></div></div>`}
+function sorView(R,ch){
+  if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading Myntra SOR…</div></div>`}
+  let h=sorBar();
+  if(!M.sales.length)return h+`<div class="panel soon"><span class="tag">Step 1</span><h2>Upload Myntra's sales report</h2><p>Download the SOR sales report from the Myntra partner portal (one day or several) and upload it here. Each day's units are valued at the selling price Myntra showed that day, which this dashboard checks every night at 9 pm.</p><button class="btn primary" type="button" data-sorup="1">Upload sales report</button></div>`;
+  const rows=sorRows(R),prev=sorRows(R.prev);const a=sorAgg(rows),b=sorAgg(prev);const lbl=R.prev.label;
+  let pc=0,pn=0;for(let d=R.prev.s;d<=R.prev.e;d=addDays(d,1)){pn++;if(M.cover.has(d))pc++}
+  const dl=(x,y)=>pc===pn?delta(x,y,lbl):`<span class="muted">${pc?`only ${pc} of ${pn} days`:"none"} of the ${esc(lbl)} uploaded</span>`;
+  const estP=a.val?a.estVal/a.val*100:0;
+  h+=`<div class="tiles">
+  <div class="tile"><div class="k" title="Units × Myntra's selling price on the sale date, incl. GST">Sales value</div><div class="v">${lakh(a.val)}</div><div class="d">${dl(a.val,b.val)}</div></div>
+  <div class="tile"><div class="k">Units sold</div><div class="v">${num(a.units)}</div><div class="d">${dl(a.units,b.units)}</div></div>
+  <div class="tile"><div class="k">Avg selling price</div><div class="v">${a.asp?inr(a.asp):"–"}</div><div class="d">${dl(a.asp||0,b.asp||0)}</div></div>
+</div>`;
+  if(!rows.length&&!M.sales.some(r=>r[0]>=R.s&&r[0]<=R.e)){const ld=[...M.cover].sort().pop();h+=`<div class="panel"><div class="empty">No Myntra SOR sales uploaded between ${fmtD(R.s)} and ${fmtD(R.e)}.${ld?` The latest uploaded day is ${fmtDay(ld)}.`:""} Myntra's report for a day is usually ready the next morning.</div></div>`;return h}
+  // trend: value split by price basis
+  const days=R.s===R.e?(()=>{const o=[];for(let d=addDays(R.e,-13);d<=R.e;d=addDays(d,1))o.push(d);return o})():(()=>{const o=[];for(let d=R.s;d<=R.e;d=addDays(d,1))o.push(d);return o})();
+  const all=sorRows({s:days[0],e:days[days.length-1]});const isU=S.tm==="units";
+  const ex=days.map(d=>all.filter(r=>r.d===d&&!r.est).reduce((s,r)=>s+(isU?r.q:r.v),0)),es=days.map(d=>all.filter(r=>r.d===d&&r.est).reduce((s,r)=>s+(isU?r.q:r.v),0));
+  const fm=isU?v=>num(v):(v,ax)=>ax?lakh(v).replace("₹",""):inr(v);const sh=isU?v=>v>=1e4?(v/1e3).toFixed(1)+"K":num(v):v=>v>=1e5?(v/1e5).toFixed(1)+"L":v>=1e3?(v/1e3).toFixed(1)+"K":String(Math.round(v));
+  const seg=`<div class="right"><div class="seg"><button data-tm="val" aria-pressed="${!isU}" type="button">Value</button><button data-tm="units" aria-pressed="${isU}" type="button">Units</button></div></div>`;
+  h+=`<div class="grid2">${panel("sortrend","Daily trend",R.s===R.e?"Last 14 days":"",seg,`<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Price checked that day</span><span><i class="sw" style="background:var(--s4)"></i>Estimated price</span></div>${stackedBars(days,[ex,es],["var(--s1)","var(--s4)"],fm,["Price checked that day","Estimated price"],sh)}`)}${panel("sorcat","Category mix","Share of value","",sorCat(R))}</div>`;
+  buildSorDays("sorday",R);h+=tablePanel("sorday","Day by day","Value incl. GST","sorday");
+  buildSorProducts("sorprod",rows,R);h+=tablePanel("sorprod","Products",S.pv==="daily"?"Day-on-day, click a style for colours and sizes":"Click a style for colours, a colour for sizes","sorprod");
+  return h}
+function sorCat(R){const rows=M.sales.filter(r=>r[0]>=R.s&&r[0]<=R.e).map(r=>{const pa=priceAt(r[1],r[0]);return{c:myCat(r[1]),u:r[3],v:pa?pa.p*r[3]:0}});
+  const t={};[...CATS,"Other"].forEach(c=>t[c]={u:0,v:0});rows.forEach(r=>{const c=t[r.c]?r.c:"Other";t[c].u+=r.u;t[c].v+=r.v});const tv=Object.values(t).reduce((s,x)=>s+x.v,0)||1;
+  const cc={Footwear:"var(--s1)",Apparel:"var(--s2)",Accessories:"var(--s3)",Other:"var(--s5)"};const ks=Object.keys(t).filter(c=>t[c].u||CATS.includes(c));
+  return `<div class="track" style="height:18px;margin-bottom:12px">${ks.map(c=>t[c].v?`<i style="width:${t[c].v/tv*100}%;background:${cc[c]};border-right:2px solid var(--surface)" data-tip="${esc(`<b>${c}</b><br>${num(t[c].u)} units · ${inr(t[c].v)}`)}"></i>`:"").join("")}</div>
+  <div class="cat">${ks.map(c=>`<div class="catrow"><span style="display:flex;gap:7px;align-items:center"><i class="sw" style="background:${cc[c]}"></i>${c}</span><span class="muted">${num(t[c].u)} units · ${(t[c].v/tv*100).toFixed(0)}%</span><span style="text-align:right">${lakh(t[c].v)}</span></div>`).join("")}</div>
+  <p class="note">Myntra's own category from the report. Ignores the category filter.</p>`}
+function basisOf(rs){if(!rs.length)return "";const ex=rs.filter(r=>!r.est).length;if(ex===rs.length)return "Checked that day";const r=rs.find(r=>r.est&&r.pa);if(!r)return "No price yet";
+  return r.pa.before?"Estimated: first check, "+fmtD(r.pa.from):"Estimated: check of "+fmtD(r.pa.from)}
+function buildSorDays(id,R){const rows=[];const all=sorRows(R);const by={};all.forEach(r=>(by[r.d]||(by[r.d]=[])).push(r));
+  for(let d=R.s;d<=R.e;d=addDays(d,1)){const rs=by[d]||[];const up=M.cover.has(d);if(!up&&!rs.length&&d>([...M.cover].sort().pop()||""))continue;const a=sorAgg(rs);
+    rows.push({key:d,v:{date:d,units:up||rs.length?a.units:null,val:up||rs.length?a.val:null,mrp:a.mrp,disc:a.disc,styles:new Set(rs.map(r=>r.s)).size,basis:!up&&!rs.length?"Not uploaded":rs.length?basisOf(rs):"No sales",price:M.runSet.has(d)?"Yes":"No"}})}
+  const a=sorAgg(all);
+  T[id]={file:"Myntra_SOR_day_by_day",rows,sort:{k:"date",dir:"desc"},
+    cols:[{k:"date",l:"Date",f:"d",fixed:true},{k:"units",l:"Units",f:"n"},{k:"val",l:"Value",f:"r"},{k:"mrp",l:"MRP value",f:"r",hide:true},{k:"disc",l:"Discount off MRP",f:"p"},{k:"styles",l:"Styles sold",f:"n",hide:true},{k:"basis",l:"Price used",f:"t"},{k:"price",l:"Prices checked that day",f:"t",hide:true}],
+    total:{units:a.units,val:a.val,mrp:a.mrp,disc:a.disc},
+    note:"Value = each style's units × the selling price Myntra showed on that date (9 pm check), incl. GST. \"Not uploaded\" means no sales report covers that day yet."}}
+/* catalogue: Myntra SKU code -> GTIN (or our item code) -> ERP item */
+const gtinN=g=>String(g??"").trim().replace(/\.0+$/,"").replace(/^0+/,"");
+let GIDX=null;function gidx(){if(GIDX&&GIDX.items===ITEMS)return GIDX;const g={},c={};ITEMS.forEach((it,i)=>{if(it[5])g[gtinN(it[5])]=i;c[it[0]]=i});return GIDX={items:ITEMS,g,c}}
+function link(sku){const c=M.CAT[sku];if(!c)return{why:"Not in the catalogue"};const x=gidx();let i=c.g?x.g[gtinN(c.g)]:undefined;if(i===undefined&&c.ic)i=x.c[c.ic];
+  if(i===undefined)return{c,why:c.g?`GTIN ${c.g} isn't on any ERP item`:`Item code ${c.ic} isn't in the ERP`};return{i,c}}
+const skuIdOf=sku=>(String(sku).match(/(\d+)$/)||[])[1]||"";
+const mySize=(s,sku)=>{const st=M.styles[s];return st&&st[4]&&st[4][skuIdOf(sku)]||""};
+const normSz=z=>String(z??"").toLowerCase().replace(/\.0+$/,"").replace(/^(uk|us|euro?|size)\s*/,"").replace(/\s+/g,"");
+function soldSkus(){const m={};for(const r of M.sales){const k=r[2]||"";const o=m[k]||(m[k]={sku:k,s:r[1],u:0,last:""});o.u+=r[3];if(r[0]>o.last)o.last=r[0]}return Object.values(m)}
+function catStats(){const sold=soldSkus();let lu=0,tu=0,miss=0;for(const x of sold){tu+=x.u;if(link(x.sku).i!=null)lu+=x.u;else miss++}return{n:Object.keys(M.CAT).length,linkedPct:tu?lu/tu*100:0,miss,sold}}
+// suggestion for a missing SKU: same ERP product + colour as this style's linked SKUs, and the size Myntra shows for this SKU
+function suggester(){const pc={};const add=(s,i)=>{const it=ITEMS[i];(pc[s]||(pc[s]=new Set())).add(it[1]+"\u0001"+it[2])};
+  for(const k in M.CAT){const c=M.CAT[k];const l=link(k);if(l.i!=null&&c.s)add(c.s,l.i)}
+  for(const r of M.sales){const l=link(r[2]);if(l.i!=null)add(r[1],l.i)}
+  return (s,sku)=>{const sz=normSz(mySize(s,sku));const set=pc[s];if(!sz||!set||set.size!==1)return null;const [p,col]=[...set][0].split("\u0001");
+    const hits=ITEMS.filter(it=>it[1]===p&&it[2]===col&&it[5]&&normSz(it[3])===sz);return hits.length===1?hits[0]:null}}
+const CAT_HEAD=["Myntra SKU code","Myntra style ID","GTIN","Our item code","Size"];
+async function writeBook(sheets,name){try{await loadXlsx();const wb=XLSX.utils.book_new();for(const [n,aoa,w] of sheets){const ws=XLSX.utils.aoa_to_sheet(aoa);if(w)ws["!cols"]=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,n)}XLSX.writeFile(wb,name+".xlsx");toast("Download started")}catch(e){toast("Couldn't build the Excel file.")}}
+function catHelp(){return [["How to fill the Myntra catalogue sheet"],[""],
+  ["Myntra SKU code","Required. Exactly as in Myntra's sales report, e.g. TXYOSPSH133457692."],
+  ["Myntra style ID","The Myntra style number, e.g. 41739212. Optional but recommended."],
+  ["GTIN","The product barcode (12–14 digits) that is also on the item in the ERP. Fill this OR Our item code."],
+  ["Our item code","The ERP item code, if you'd rather link by code than by barcode."],
+  ["Size","Optional, for your reference."],[""],
+  ["Keep GTINs as text. If Excel shows 8.90E+12, format the column as Text and retype it, or the barcode is lost."],
+  ["Uploading adds new SKUs and updates existing ones. SKUs not in the file are left as they are."],
+  ["You can also upload Myntra's own catalogue dump from the partner portal: it has sku_code, style_id and gtin columns."]]}
+function downloadTemplate(){writeBook([["Catalogue",[CAT_HEAD],[22,16,18,22,8]],["How to fill",catHelp(),[22,90]]],"TenxYou_Myntra_catalogue_template")}
+function downloadMissing(){const sg=suggester();const st=catStats();const rows=st.sold.filter(x=>link(x.sku).i==null).sort((a,b)=>b.u-a.u);
+  if(!rows.length){toast("Every SKU in the uploaded sales is linked. Nothing missing.");return}
+  const aoa=[[...CAT_HEAD,"Style on Myntra","Colour on Myntra","Units sold (all uploads)","Last sold","Suggested GTIN","Suggested item","Why it's missing"]];
+  for(const x of rows){const l=link(x.sku);const g=sg(x.s,x.sku);aoa.push([x.sku,x.s,l.c&&l.c.g||"",l.c&&l.c.ic||"",mySize(x.s,x.sku),myName(x.s),myCol(x.s),x.u,x.last,g?String(g[5]):"",g?`${g[0]} · ${g[1]} ${g[2]} ${g[3]}`:"",l.why])}
+  writeBook([["Catalogue",aoa,[22,14,18,20,8,44,14,12,12,18,46,40]],["How to fill",[...catHelp(),[""],["For this file: fill the GTIN (or Our item code) column, then upload it with Catalogue → Upload catalogue. Where there's a suggestion, check it and copy it into the GTIN column. The extra columns on the right are ignored."]],[22,90]]],"TenxYou_Myntra_missing_SKUs_"+M.today)}
+async function readCatFile(file){let g;
+  if(/\.xlsx?$/i.test(file.name)){await loadXlsx();const wb=XLSX.read(await file.arrayBuffer());const sn=wb.SheetNames.find(n=>/catalog/i.test(n))||wb.SheetNames[0];g=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""})}
+  else g=parseCSV((await file.text()).replace(/^﻿/,""));
+  const hi=g.slice(0,6).findIndex(r=>r.some(x=>/^(myntra sku code|sku_code)$/i.test(String(x).trim())));if(hi<0)throw new Error("This file doesn't have a \"Myntra SKU code\" (or sku_code) column. Start from Catalogue → Download template.");
+  const hd=g[hi].map(x=>String(x).trim().toLowerCase());const col=(...ns)=>{for(const n of ns){const i=hd.indexOf(n);if(i>=0)return i}return -1};
+  const iK=col("myntra sku code","sku_code"),iS=col("myntra style id","style_id"),iG=col("gtin"),iC=col("our item code"),iZ=col("size","product_option_size");
+  if(iG<0&&iC<0)throw new Error("This file needs a GTIN column (or Our item code).");
+  const out=[],sci=[],bad=[];let blank=0;const seen=new Set();
+  for(const r of g.slice(hi+1)){const sku=String(r[iK]??"").trim();if(!sku||seen.has(sku))continue;seen.add(sku);
+    let gv=iG<0?"":r[iG];if(typeof gv==="number")gv=String(Math.round(gv));gv=String(gv??"").trim().replace(/\.0+$/,"");
+    const ic=iC<0?"":String(r[iC]??"").trim();
+    if(/e\+/i.test(gv)){sci.push(sku);continue}if(gv&&!/^\d{8,14}$/.test(gv)){bad.push(sku);continue}if(!gv&&!ic){blank++;continue}
+    let sid=iS<0?"":r[iS];if(typeof sid==="number")sid=String(Math.round(sid));let sz=iZ<0?"":r[iZ];if(typeof sz==="number")sz=String(sz);
+    out.push([sku,String(sid??"").trim(),gv,ic,String(sz??"").trim()])}
+  if(!out.length)throw new Error(sci.length?"Every GTIN is in scientific notation (like 8.90E+12), so the barcodes are lost. Format the GTIN column as Text, retype or re-export, and upload again.":"No rows have a SKU code and a GTIN or item code.");
+  let nw=0,ch=0,same=0;for(const r of out){const c=M.CAT[r[0]];if(!c)nw++;else if(gtinN(c.g)!==gtinN(r[2])||(c.ic||"")!==r[3])ch++;else same++}
+  const x=gidx();const inErp=r=>(r[2]&&x.g[gtinN(r[2])]!==undefined)||(r[3]&&x.c[r[3]]!==undefined);const byK={};out.forEach(r=>byK[r[0]]=r);
+  const fixes=soldSkus().filter(s=>link(s.sku).i==null&&byK[s.sku]&&inErp(byK[s.sku])).length;const noErp=out.filter(r=>!inErp(r)).length;
+  return{file:file.name,rows:out,nw,ch,same,blank,sci,bad,fixes,noErp}}
+function catModal(){const u=S.catUp;
+  return `<div class="modal-bg"></div><div class="modal upm" role="dialog" aria-modal="true" aria-labelledby="ctT"><h2 id="ctT">Check before uploading</h2>
+  <p class="muted" style="margin:4px 0 12px;font-size:13px">${esc(u.file)} · ${num(u.rows.length)} SKUs with a GTIN or item code</p>
+  <div style="margin-bottom:10px">
+    <div class="kv"><span>New SKUs</span><span>${num(u.nw)}</span></div>
+    <div class="kv"><span>Changed (GTIN or item code differs from what's saved)</span><span>${num(u.ch)}</span></div>
+    <div class="kv"><span>Same as saved</span><span>${num(u.same)}</span></div>
+    <div class="kv"><span><b>Sold SKUs this links for the first time</b></span><span><b>${num(u.fixes)}</b></span></div></div>
+  ${u.noErp?`<p class="err" style="margin:0 0 8px;font-size:13px">⚠ ${num(u.noErp)} rows have a GTIN or item code that isn't on any ERP item. They're saved, but stay unlinked until the barcode is added in the ERP.</p>`:""}
+  ${u.sci.length?`<p class="err" style="margin:0 0 8px;font-size:13px">⚠ ${num(u.sci.length)} rows skipped: GTIN in scientific notation (e.g. ${esc(u.sci[0])}). Format the column as Text and retype.</p>`:""}
+  ${u.bad.length?`<p class="err" style="margin:0 0 8px;font-size:13px">⚠ ${num(u.bad.length)} rows skipped: GTIN isn't an 8–14 digit number (e.g. ${esc(u.bad[0])}).</p>`:""}
+  ${u.blank?`<p class="muted" style="margin:0 0 8px;font-size:13px">${num(u.blank)} rows had no GTIN or item code and were left out.</p>`:""}
+  <p class="note">Adds new SKUs and updates changed ones. SKUs not in this file stay as they are.</p>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" type="button" data-catcancel="1">Cancel</button><button class="btn primary" type="button" data-catgo="1" ${S.catBusy?"disabled":""}>${S.catBusy?"Saving…":"Save "+num(u.rows.length)+" SKUs"}</button></div></div>`}
+async function sendCat(){const u=S.catUp;if(!u||S.catBusy)return;S.catBusy=true;render();
+  try{const r=await fetch("/api/myntra?op=catalogue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:u.file,rows:u.rows})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't save the catalogue");
+    S.catUp=null;S.catBusy=false;toast(`Saved ${num(j.saved)} SKUs (${num(j.new)} new)`);await loadM()}catch(e){S.catBusy=false;render();toast(e.message)}}
+document.addEventListener("change",async e=>{if(e.target.id==="catFile"){const f=e.target.files[0];e.target.value="";if(!f)return;try{S.catUp=await readCatFile(f);render()}catch(err){alert(err.message)}}});
+document.addEventListener("click",e=>{const el=e.target.closest("[data-catup],[data-cattpl],[data-catmiss],[data-catgo],[data-catcancel]");if(!el)return;const d=el.dataset;const dt=el.closest("details");if(dt)dt.open=false;
+  if(d.catup){$("#catFile").click();return}if(d.cattpl){downloadTemplate();return}if(d.catmiss){downloadMissing();return}if(d.catgo){sendCat();return}if(d.catcancel){S.catUp=null;render()}});
+
+function buildSorProducts(id,rows,R){
+  const daily=S.pv==="daily";const mk=S.pm;const top={};let unl=0;
+  const nodeIn=(map,key,v)=>map[key]||(map[key]={key,v:{...v},m:{},sids:new Set(),mskus:new Set()});
+  for(const r of rows){const l=link(r.sku);let chain;
+    if(l.i!=null){const it=ITEMS[l.i];const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:myCat(r.s)});s.tag=myCat(r.s);
+      const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:myCat(r.s)});const z=nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:myCat(r.s),linked:"Yes"});chain=[s,c,z]}
+    else{unl+=r.q;const s=nodeIn(top,"U\u0001"+r.s,{name:myName(r.s),style:myName(r.s),colour:myCol(r.s),cat:myCat(r.s)});s.tag="not linked to an ERP item";
+      const sz=mySize(r.s,r.sku);const z=nodeIn(s.m,r.sku,{name:(r.sku||"(no SKU code)")+(sz?" · size "+sz:""),style:myName(r.s),colour:myCol(r.s),size:sz,cat:myCat(r.s),linked:"No: "+l.why});chain=[s,z]}
+    for(const n of chain){const v=n.v;n.sids.add(r.s);if(r.sku)n.mskus.add(r.sku);v.units=(v.units||0)+r.q;v.val=(v.val||0)+r.v;v.mrp=(v.mrp||0)+r.mrp;if(!r.none)v.pm=(v.pm||0)+r.mrp;if(daily){const dk="d"+r.d;v[dk]=(v[dk]||0)+(mk==="val"?r.v:r.q)}}}
+  const tot=sorAgg(rows);
+  const fin=map=>Object.values(map).map(n=>{const v=n.v;v.sid=[...n.sids].join(", ");v.msku=[...n.mskus].join(", ");v.asp=v.units&&v.val?v.val/v.units:null;v.disc=v.pm?(1-v.val/v.pm)*100:null;v.share=tot.val?v.val/tot.val*100:0;
+    const kids=fin(n.m);if(kids.length)n.kids=kids;delete n.m;delete n.sids;delete n.mskus;return n});
+  const tree=fin(top);
+  const base=[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},{k:"sid",l:"Myntra style ID",f:"code",hide:true},...SKUCOLS,{k:"msku",l:"Myntra SKU code",f:"code",hide:true}];
+  const xb=[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"sid",l:"Myntra style ID",f:"t"},{k:"msku",l:"Myntra SKU code",f:"t"},{k:"cat",l:"Category",f:"t"},{k:"linked",l:"Linked to ERP item",f:"t"}];
+  let cols,total;
+  if(daily){const ds=[];for(let d=R.s;d<=R.e;d=addDays(d,1))if(rows.some(r=>r.d===d))ds.push(d);
+    cols=[...base,...ds.map(d=>({k:"d"+d,l:fmtD(d),f:mk==="val"?"r":"n"})),{k:mk==="val"?"val":"units",l:"Total "+(mk==="val"?"value":"units"),f:mk==="val"?"r":"n"}];
+    total={};ds.forEach(d=>total["d"+d]=rows.filter(r=>r.d===d).reduce((s,r)=>s+(mk==="val"?r.v:r.q),0));total[mk==="val"?"val":"units"]=mk==="val"?tot.val:tot.units}
+  else{cols=[...base,{k:"units",l:"Units",f:"n"},{k:"val",l:"Value",f:"r"},{k:"asp",l:"Avg price",f:"r"},{k:"disc",l:"Discount off MRP",f:"p"},{k:"mrp",l:"MRP value",f:"r",hide:true},{k:"share",l:"Share of value",f:"p"}];
+    total={units:tot.units,val:tot.val,asp:tot.asp,disc:tot.disc,mrp:tot.mrp,share:100}}
+  T[id]={file:"Myntra_SOR_products"+(daily?"_by_day":""),tree:true,rows:tree,cols,total,sort:{k:daily?(mk==="val"?"val":"units"):"val",dir:"desc"},xcols:[...xb,...cols.slice(base.length)],
+    note:`Value = units × Myntra's selling price on each sale date, incl. GST. Myntra SKUs are linked to our items through the catalogue (Myntra SKU code → GTIN → ERP item).${unl?` ${num(unl)} units (${(unl/(tot.units||1)*100).toFixed(0)}%) aren't linked yet and show under their Myntra name: use Catalogue → Download missing SKUs.`:""}`};
+  T[id].extraTools=`<div class="seg"><button data-pv="total" aria-pressed="${!daily}" type="button">Period total</button><button data-pv="daily" aria-pressed="${daily}" type="button">Day by day</button></div>${daily?`<div class="seg"><button data-pm="units" aria-pressed="${mk==="units"}" type="button">Units</button><button data-pm="val" aria-pressed="${mk==="val"}" type="button">Value</button></div>`:""}`}
+
+
+/* ---------- Total sell-through = Dropship + SOR (Myntra SOR is the only SOR so far) ---------- */
+function totalView(R,ch){
+  if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading…</div></div>`}
+  const dz=(R)=>{const d=dropRows(R,ch).filter(ok);return{u:d.reduce((s,r)=>s+r[4],0),v:d.reduce((s,r)=>s+r[5],0),rows:d}};
+  const sz=R=>{const s=sorRows(R);return{u:s.reduce((a,r)=>a+r.q,0),v:s.reduce((a,r)=>a+r.v,0),rows:s}};
+  const A={d:dz(R),s:sz(R)},B={d:dz(R.prev),s:sz(R.prev)};
+  let pc=0,pn=0,cc=0,cn=0;for(let d=R.prev.s;d<=R.prev.e;d=addDays(d,1)){pn++;if(M.cover.has(d))pc++}
+  const lastUp=[...M.cover].sort().pop()||"";for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d<=ASOF_D){cn++;if(M.cover.has(d))cc++}}
+  const lbl=R.prev.label;const dl=(x,y)=>pc===pn?delta(x,y,lbl):`<span class="muted">SOR for the ${esc(lbl)} ${pc?`only ${pc} of ${pn} days`:"not"} uploaded</span>`;
+  const tu=A.d.u+A.s.u,tv=A.d.v+A.s.v,pu=B.d.u+B.s.u,pv=B.d.v+B.s.v;
+  let h=`<div class="tiles">
+  <div class="tile"><div class="k" title="Dropship order value + SOR units × Myntra selling price, incl. GST">Total sell-through</div><div class="v">${lakh(tv)}</div><div class="d">${dl(tv,pv)}</div></div>
+  <div class="tile"><div class="k">Units</div><div class="v">${num(tu)}</div><div class="d">${dl(tu,pu)}</div></div>
+  <div class="tile"><div class="k">Dropship</div><div class="v">${lakh(A.d.v)}</div><div class="d"><span class="muted">${num(A.d.u)} units · ${tv?(A.d.v/tv*100).toFixed(0):0}% of value</span></div></div>
+  <div class="tile"><div class="k">SOR</div><div class="v">${lakh(A.s.v)}</div><div class="d"><span class="muted">${num(A.s.u)} units · ${tv?(A.s.v/tv*100).toFixed(0):0}% of value</span>${cc<cn?`<br><span class="down">SOR uploaded for ${cc} of ${cn} days${lastUp?`, up to ${fmtD(lastUp)}`:""}</span>`:""}</div></div></div>`;
+  // trend
+  const days=[];for(let d=R.s===R.e?addDays(R.e,-13):R.s;d<=R.e;d=addDays(d,1))days.push(d);
+  const isU=S.tm==="units";const DR=dropRows({s:days[0],e:days[days.length-1]},ch).filter(ok),SR=sorRows({s:days[0],e:days[days.length-1]});
+  const sd=days.map(d=>DR.filter(r=>r[0]===d).reduce((s,r)=>s+(isU?r[4]:r[5]),0)),ss=days.map(d=>SR.filter(r=>r.d===d).reduce((s,r)=>s+(isU?r.q:r.v),0));
+  const fm=isU?v=>num(v):(v,ax)=>ax?lakh(v).replace("₹",""):inr(v);const sh=isU?v=>v>=1e4?(v/1e3).toFixed(1)+"K":num(v):v=>v>=1e5?(v/1e5).toFixed(1)+"L":v>=1e3?(v/1e3).toFixed(1)+"K":String(Math.round(v));
+  const seg=`<div class="right"><div class="seg"><button data-tm="val" aria-pressed="${!isU}" type="button">Value</button><button data-tm="units" aria-pressed="${isU}" type="button">Units</button></div></div>`;
+  h+=panel("tottrend","Daily trend",R.s===R.e?"Last 14 days":"",seg,`<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Dropship</span><span><i class="sw" style="background:var(--s3)"></i>SOR</span>${days.some(d=>!M.cover.has(d)&&d<=ASOF_D)?`<span class="muted">Days with no SOR upload show dropship only</span>`:""}</div>${stackedBars(days,[sd,ss],["var(--s1)","var(--s3)"],fm,["Dropship","SOR"],sh)}`);
+  // day by day
+  const rows=[];for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d>ASOF_D)break;const dd=A.d.rows.filter(r=>r[0]===d),sr=A.s.rows.filter(r=>r.d===d);
+    const v={date:d,du:dd.reduce((s,r)=>s+r[4],0),dv:dd.reduce((s,r)=>s+r[5],0),su:M.cover.has(d)||sr.length?sr.reduce((s,r)=>s+r.q,0):null,sv:M.cover.has(d)||sr.length?sr.reduce((s,r)=>s+r.v,0):null,sorst:M.cover.has(d)?(sr.some(r=>r.est)?"Uploaded, estimated price":"Uploaded"):"Not uploaded"};
+    v.units=v.du+(v.su||0);v.val=v.dv+(v.sv||0);v.share=v.val?(v.sv||0)/v.val*100:0;rows.push({key:d,v})}
+  T.totday={file:(ch==null?"All":"Myntra")+"_total_sellthrough_by_day",rows,sort:{k:"date",dir:"desc"},
+    cols:[{k:"date",l:"Date",f:"d",fixed:true},{k:"du",l:"Dropship units",f:"n"},{k:"dv",l:"Dropship value",f:"r"},{k:"su",l:"SOR units",f:"n"},{k:"sv",l:"SOR value",f:"r"},{k:"units",l:"Total units",f:"n"},{k:"val",l:"Total value",f:"r"},{k:"share",l:"SOR share of value",f:"p",hide:true},{k:"sorst",l:"SOR report",f:"t"}],
+    total:{du:A.d.u,dv:A.d.v,su:A.s.u,sv:A.s.v,units:tu,val:tv,share:tv?A.s.v/tv*100:0},
+    note:`Dropship = ${ch==null?"all marketplaces'":"Myntra"} customer orders we ship (${S.incC?"including":"excluding"} cancelled), order value incl. GST. SOR = Myntra's sales from its own warehouse, units × Myntra's selling price that day, incl. GST.${ch==null?" Flipkart and Amazon SOR aren't included yet.":""}`};
+  h+=tablePanel("totday","Day by day","Dropship + SOR","totday");
+  // products: our items, dropship and SOR side by side
+  const top={};const nodeIn=(map,key,v)=>map[key]||(map[key]={key,v:{...v},m:{}});
+  const addTo=(chain,kind,u,val)=>{for(const n of chain){const v=n.v;v[kind+"u"]=(v[kind+"u"]||0)+u;v[kind+"v"]=(v[kind+"v"]||0)+val;v.units=(v.units||0)+u;v.val=(v.val||0)+val}};
+  const itemChain=it=>{const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:it[4]});s.tag=it[4];const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:it[4]});
+    return [s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4]})]};
+  for(const r of A.d.rows)addTo(itemChain(ITEMS[r[3]]),"d",r[4],r[5]);
+  for(const r of A.s.rows){const l=link(r.sku);if(l.i!=null)addTo(itemChain(ITEMS[l.i]),"s",r.q,r.v);
+    else{const s=nodeIn(top,"U\u0001"+r.s,{name:myName(r.s),style:myName(r.s),colour:myCol(r.s),cat:myCat(r.s)});s.tag="SOR, not linked to an ERP item";const sz=mySize(r.s,r.sku);
+      addTo([s,nodeIn(s.m,r.sku,{name:(r.sku||"(no SKU code)")+(sz?" · size "+sz:""),style:myName(r.s),colour:myCol(r.s),size:sz,cat:myCat(r.s)})],"s",r.q,r.v)}}
+  const fin=map=>Object.values(map).map(n=>{n.v.share=tv?(n.v.val||0)/tv*100:0;const k=fin(n.m);if(k.length)n.kids=k;delete n.m;return n});
+  T.totprod={file:(ch==null?"All":"Myntra")+"_total_sellthrough_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},
+    cols:[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS,{k:"du",l:"Dropship units",f:"n"},{k:"su",l:"SOR units",f:"n"},{k:"units",l:"Total units",f:"n"},{k:"dv",l:"Dropship value",f:"r",hide:true},{k:"sv",l:"SOR value",f:"r",hide:true},{k:"val",l:"Total value",f:"r"},{k:"share",l:"Share of value",f:"p"}],
+    xcols:[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"cat",l:"Category",f:"t"},{k:"du",l:"Dropship units",f:"n"},{k:"su",l:"SOR units",f:"n"},{k:"units",l:"Total units",f:"n"},{k:"dv",l:"Dropship value",f:"r"},{k:"sv",l:"SOR value",f:"r"},{k:"val",l:"Total value",f:"r"}],
+    total:{du:A.d.u,su:A.s.u,units:tu,dv:A.d.v,sv:A.s.v,val:tv,share:100},
+    note:"SOR units are matched to our items through the Myntra catalogue. SOR units that aren't linked yet show under their Myntra name."};
+  h+=tablePanel("totprod","Products","Click a style for colours, a colour for sizes","totprod");
+  return h}
+
+/* prices by day */
+function priceModal(){
+  const days=M.runDates;if(!S.priceDay)S.priceDay=days[days.length-1]||M.today;const d=S.priceDay;
+  const ri=days.indexOf(d),prevRun=ri>0?days[ri-1]:(ri<0?[...days].reverse().find(x=>x<d):null);const run=M.run[d];
+  const rows=[];for(const s in M.H){const h=M.H[s];if(h[0][0]>d)continue;const pa=priceAt(s,d);const pp=prevRun?priceAt(s,prevRun):null;
+    const chg=pp&&!pp.before?pa.p-pp.p:null;if(S.priceChg&&!(pa.from===d))continue;
+    rows.push({key:s,v:{sid:s,name:myName(s),colour:myCol(s),cat:myCat(s),mrp:pa.mrp,p:pa.p,disc:pa.mrp?(1-pa.p/pa.mrp)*100:null,chg,stock:pa.oos?"Out of stock":"In stock",since:pa.from}})}
+  T.myprice={file:"Myntra_prices_"+d,fname:"TenxYou_Myntra_prices_"+d,rows,sort:{k:"name",dir:"asc"},
+    cols:[{k:"name",l:"Style",f:"t",fixed:true},{k:"sid",l:"Style ID",f:"code"},{k:"colour",l:"Colour",f:"t"},{k:"cat",l:"Category",f:"t",hide:true},{k:"mrp",l:"MRP",f:"r"},{k:"p",l:"Selling price",f:"r"},{k:"disc",l:"Discount",f:"p"},{k:"chg",l:prevRun?"Change vs "+fmtD(prevRun):"Change",f:"r"},{k:"stock",l:"Stock on Myntra",f:"t"},{k:"since",l:"Price since",f:"d",hide:true}]};
+  const nChg=Object.keys(M.H).filter(s=>{const h=M.H[s];return h.some(x=>x[0]===d)&&h[0][0]<d}).length;
+  const opts=[...days].reverse().map(x=>`<option value="${x}" ${x===d?"selected":""}>${fmtDay(x)}</option>`).join("");
+  return `<div class="modal-bg" data-pclose="1"></div><div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="pmT">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 id="pmT">Myntra prices</h2>
+      <select id="priceDay" class="btn" aria-label="Day">${opts||`<option>No checks yet</option>`}</select>
+      <label class="muted" style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-pchg="1" ${S.priceChg?"checked":""}>Only prices that changed this day</label>
+      <button class="btn" type="button" data-pclose="1" style="margin-left:auto" aria-label="Close">✕</button></div>
+    <p class="muted" style="margin:6px 0 12px;font-size:13px">${run?`Checked ${fmtDay(d)} at ${esc(run[2].slice(11))} (${esc(run[3])}): ${run[5]} of ${run[4]} styles read, ${run[0]===days[0]?"first check":nChg+" changed since "+fmtD(prevRun)}.${run[8]?" "+esc(run[8])+".":""}`:"No check ran on this day; showing the last known prices."} Selling price is the price Myntra shows shoppers, incl. GST.</p>
+    <div class="ph" style="margin-bottom:8px"><span class="hint">${rows.length} styles</span>${tableTools("myprice").replace('<div class="tools">','<div class="tools"><details class="picker"><summary>Price history</summary><div class="menu"><button type="button" data-pwide="xlsx">Excel, one column per day</button><button type="button" data-pwide="csv">CSV, one column per day</button><div class="mn">Every style\'s price on every day a check ran.</div></div></details>')}</div>
+    <div class="tw" id="tb-myprice" style="max-height:52vh">${tableHTML("myprice")}</div>
+    <div style="display:flex;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Checked automatically every night at 9 pm. Only changes are stored.</span><span style="display:flex;gap:8px"><button class="btn" type="button" data-prun="1" ${RUNNING?"disabled":""}>${RUNNING?"Checking… about 30 s":"Check prices now"}</button><button class="btn primary" type="button" data-pclose="1">Done</button></span></div></div>`}
+function priceHistoryRows(){const days=M.runDates;const out=[["Style ID","Style","Colour","Category","MRP (latest)",...days.map(d=>fmtD(d,{day:"numeric",month:"short",year:"numeric"}))]];
+  for(const s of Object.keys(M.H).sort((a,b)=>myName(a).localeCompare(myName(b)))){const h=M.H[s];const last=h[h.length-1];out.push([s,myName(s),myCol(s),myCat(s),last[2],...days.map(d=>h[0][0]>d?"":priceAt(s,d).p)])}
+  return out}
+async function runPrices(){if(RUNNING)return;RUNNING=true;render();
+  try{const r=await fetch("/api/myntra?op=run",{method:"POST"});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"The check failed");toast(`Checked ${j.ok} styles: ${j.changed} price${j.changed===1?"":"s"} changed`);RUNNING=false;S.priceDay=j.date;await loadM()}
+  catch(e){RUNNING=false;toast(e.message);render()}}
+
+/* upload */
+function parseCSV(t){const out=[];let row=[],f="",q=false;for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===","){row.push(f);f=""}
+  else if(c==="\n"||c==="\r"){if(c==="\r"&&t[i+1]==="\n")i++;row.push(f);f="";if(row.length>1||row[0]!=="")out.push(row);row=[]}else f+=c}
+  if(f!==""||row.length){row.push(f);out.push(row)}return out}
+async function readSorFile(file){
+  let text;if(/\.xlsx?$/i.test(file.name)){await loadXlsx();const wb=XLSX.read(await file.arrayBuffer());text=XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]])}else text=await file.text();
+  const g=parseCSV(text.replace(/^﻿/,""));if(!g.length)throw new Error("That file is empty.");
+  const hd=g[0].map(x=>String(x).trim().toLowerCase());const ix=n=>hd.indexOf(n);
+  const iD=ix("ord_month"),iS=ix("style_id"),iQ=ix("qty"),iK=ix("sku_code"),iM=ix("item_mrp"),iA=ix("article_type"),iC=ix("master_category");
+  if(iD<0||iS<0||iQ<0)throw new Error("This isn't Myntra's SOR sales report. It needs the ord_month, style_id and qty columns, exactly as downloaded from the Myntra partner portal.");
+  const rows=[];const bad=[];
+  for(const r of g.slice(1)){if(!String(r[iS]||"").trim())continue;const dd=String(r[iD]||"").trim();const m=dd.match(/^(\d{4})(\d{2})(\d{2})$/)||dd.match(/^(\d{4})-(\d{2})-(\d{2})$/);const q=parseFloat(r[iQ]);const sid=String(r[iS]).trim().replace(/\.0+$/,"");
+    if(!m||!isFinite(q)||!/^\d+$/.test(sid)){bad.push(dd);continue}
+    rows.push([`${m[1]}-${m[2]}-${m[3]}`,sid,iK<0?"":String(r[iK]).trim(),Math.round(q),iM<0?0:parseFloat(r[iM])||0,iA<0?"":r[iA],iC<0?"":r[iC]])}
+  if(bad.length)throw new Error(`${bad.length} row${bad.length>1?"s have":" has"} a date, style or quantity that can't be read. Upload the file exactly as Myntra gave it.`);
+  const fm=file.name.match(/_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})(?:\s*\(\d+\))?\.(csv|xlsx?)$/i);
+  if(!rows.length&&!fm)throw new Error("There are no sales rows in this file.");
+  const ds=rows.map(r=>r[0]).sort();let from=ds[0],to=ds[ds.length-1];
+  if(fm){if(rows.length&&(from<fm[1]||to>fm[2]))throw new Error(`The file name says ${fmtD(fm[1])} to ${fmtD(fm[2])}, but it has sales dated ${fmtD(from)} to ${fmtD(to)}. Check you picked the right file.`);from=fm[1];to=fm[2]}
+  if(to>M.today)throw new Error(`This file has dates after today (${fmtD(to)}).`);
+  const by={};rows.forEach(r=>{const x=by[r[0]]||(by[r[0]]={u:0,n:0});x.u+=r[3];x.n++});
+  const gm=file.name.match(/^[A-Za-z0-9]+_(\d{4}-\d{2}-\d{2})_/);
+  return{file:file.name,from,to,rows,by,fromName:!!fm,made:gm?gm[1]:null}}
+function uploadModal(){const u=S.upl;const ds=[];for(let d=u.from;d<=u.to;d=addDays(d,1))ds.push(d);
+  const units=u.rows.reduce((s,r)=>s+r[3],0);
+  const partial=u.made&&u.made<=u.to;let fewer=0;
+  const tr=ds.map(d=>{const n=u.by[d],old=M.cover.has(d),ou=M.dayU[d]||0,nu=n?n.u:0;if(old&&nu<ou)fewer++;
+    return `<tr><td class="l">${fmtDay(d)}</td><td>${n?num(nu):"–"}</td><td class="l">${old?`<span class="${nu<ou?"down":""}">Replaces the earlier upload (${num(ou)} units)${nu<ou?": this file has fewer":""}</span>`:"New day"}${n?"":" · no sales in this file, saved as zero"}${partial&&d>=u.made?` · <span class="down">day not over when downloaded</span>`:""}</td></tr>`}).join("");
+  const warn=[partial?`This report was downloaded on ${fmtD(u.made)}, before ${fmtD(u.to)} was over, so the last day is probably incomplete. Upload it again tomorrow to complete it.`:"",fewer?`It has fewer units than the earlier upload for ${fewer} day${fewer>1?"s":""}. Check you're not replacing a complete report with a partial one.`:""].filter(Boolean);
+  return `<div class="modal-bg"></div><div class="modal upm" role="dialog" aria-modal="true" aria-labelledby="upT"><h2 id="upT">Check before uploading</h2>
+    <p class="muted" style="margin:4px 0 12px;font-size:13px">${esc(u.file)}<br>Covers <b style="color:var(--ink)">${fmtD(u.from,{day:"numeric",month:"short",year:"numeric"})}${u.from!==u.to?" – "+fmtD(u.to,{day:"numeric",month:"short",year:"numeric"}):""}</b> (${ds.length} day${ds.length>1?"s":""}${u.fromName?", from the file name":""}) · ${num(units)} units</p>
+    ${warn.map(w=>`<p class="err" style="margin:0 0 10px;font-size:13px">⚠ ${w}</p>`).join("")}
+    <div class="tw" style="max-height:40vh"><table><thead><tr><th class="l">Sale date</th><th>Units</th><th class="l">What happens</th></tr></thead><tbody>${tr}</tbody></table></div>
+    <p class="note">Each row stays on its own sale date, and is valued at the price Myntra showed on that date. Uploading a day again replaces it, so overlapping files never double count.</p>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" type="button" data-upcancel="1">Cancel</button><button class="btn primary" type="button" data-upgo="1" ${S.uplBusy?"disabled":""}>${S.uplBusy?"Uploading…":"Upload "+ds.length+" day"+(ds.length>1?"s":"")}</button></div></div>`}
+async function sendUpload(){const u=S.upl;if(!u||S.uplBusy)return;S.uplBusy=true;render();
+  try{const r=await fetch("/api/myntra?op=upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:u.file,from:u.from,to:u.to,rows:u.rows})});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Upload failed");
+    S.upl=null;S.uplBusy=false;toast(`Saved ${num(j.units)} units for ${fmtD(j.from)}${j.from!==j.to?" – "+fmtD(j.to):""}${j.replaced.length?` (replaced ${j.replaced.length} day${j.replaced.length>1?"s":""})`:""}`);await loadM()}
+  catch(e){S.uplBusy=false;render();toast(e.message)}}
+document.addEventListener("change",async e=>{
+  if(e.target.id==="sorFile"){const f=e.target.files[0];e.target.value="";if(!f)return;try{S.upl=await readSorFile(f);render()}catch(err){alert(err.message)}}
+  if(e.target.id==="priceDay"){S.priceDay=e.target.value;render()}
+  if(e.target.dataset&&e.target.dataset.pchg){S.priceChg=e.target.checked;render()}});
+document.addEventListener("click",e=>{const el=e.target.closest("[data-sorup],[data-prices],[data-pclose],[data-upgo],[data-upcancel],[data-prun],[data-pwide],[data-sorreload]");if(!el)return;const d=el.dataset;
+  if(d.sorup){$("#sorFile").click();return}
+  if(d.prices){S.priceOpen=true;render();return}
+  if(d.pclose){S.priceOpen=false;render();return}
+  if(d.upcancel){S.upl=null;render();return}
+  if(d.upgo){sendUpload();return}
+  if(d.prun){runPrices();return}
+  if(d.sorreload){M_ERR="";loadM();render();return}
+  if(d.pwide){el.closest("details").open=false;doExport(null,d.pwide,priceHistoryRows(),"TenxYou_Myntra_price_history_"+(M.runDates[0]||"")+"_to_"+(M.runDates[M.runDates.length-1]||""))}});
+
 /* ---------- events (delegated) ---------- */
 document.addEventListener("click",e=>{
   const el=e.target.closest("[data-tab],[data-sub],[data-go],[data-cat],[data-inc],[data-tm],[data-pv],[data-pm],[data-tg],th[data-sk],[data-exp],[data-wc],[data-rmc],[data-addc],[data-hm],[data-custopen],[data-custclose]");if(!el)return;
   const d=el.dataset;
-  if(d.tab){S.tab=d.tab;S.cat="All";S.custOpen=false;render();return}
+  if(d.tab){S.tab=d.tab;S.cat="All";S.custOpen=false;S.priceOpen=false;render();return}
   if(d.custopen){S.custOpen=true;render();return}
   if(d.custclose){S.custOpen=false;render();return}
   if(d.go){S.tab=d.go;S.cat="All";render();scrollTo({top:0});return}
@@ -577,13 +893,13 @@ document.addEventListener("click",e=>{
   if(d.sk){const cur=S.sort[d.t]||T[d.t].sort||{};const c=T[d.t].cols.find(x=>x.k===d.sk);S.sort[d.t]={k:d.sk,dir:cur.k===d.sk?(cur.dir==="asc"?"desc":"asc"):(c.f==="t"||c.f==="code"?"asc":"desc")};refreshTable(d.t);return}
   if(d.exp){el.closest("details").open=false;doExport(d.t,d.exp)}
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(S.custOpen){S.custOpen=false;render()}else if(S.cOpen){S.cOpen=false;periodUI()}}if(e.key==="Enter"&&e.target.id==="newCust"){e.preventDefault();addCustomer()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(S.catUp&&!S.catBusy){S.catUp=null;render()}else if(S.upl&&!S.uplBusy){S.upl=null;render()}else if(S.priceOpen){S.priceOpen=false;render()}else if(S.custOpen){S.custOpen=false;render()}else if(S.cOpen){S.cOpen=false;periodUI()}}if(e.key==="Enter"&&e.target.id==="newCust"){e.preventDefault();addCustomer()}});
 document.addEventListener("input",e=>{if(e.target.id==="newCust"){const er=$("#custErr");if(er)er.hidden=true}});
 document.addEventListener("change",e=>{const el=e.target;if(el.dataset&&el.dataset.col){const id=el.dataset.t;(S.cols[id]||(S.cols[id]={}))[el.dataset.col]=!el.checked;refreshTable(id);save()}});
 document.addEventListener("click",e=>{document.querySelectorAll("details.picker[open]").forEach(dt=>{if(!dt.contains(e.target))dt.open=false})},true);
 document.querySelectorAll("#period .chip").forEach(c=>c.onclick=()=>{S.p=c.dataset.p;S.cOpen=S.p==="custom";if(S.p==="custom"&&!S.from){S.from=addDays(ASOF_D,-13);S.to=ASOF_D;$("#dFrom").value=S.from;$("#dTo").value=S.to}render()});
 ["#dFrom","#dTo"].forEach(id=>$(id).addEventListener("change",()=>{const f=$("#dFrom").value,t=$("#dTo").value;if(f&&t&&f<=t){S.from=f;S.to=t;render()}}));
-$("#refresh").onclick=()=>load(true);
+$("#refresh").onclick=()=>{load(true);if(M)loadM()};
 const effTheme=()=>document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
 function themeBtn(){const d=effTheme()==="dark";const b=$("#theme");b.textContent=d?"☀ Light":"☾ Dark";b.setAttribute("aria-label",d?"Switch to light theme":"Switch to dark theme")}
 try{const t=localStorage.getItem("mpsales2-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}

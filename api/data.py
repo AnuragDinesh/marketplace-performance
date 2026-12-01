@@ -122,6 +122,9 @@ def build():
         L.append([p, item(r["item_code"] or "(no item code)"), r["qty"], r["val"]])
     for p in P:
         p[7] = round(p[7], 2)
+    # every item with a GTIN, so marketplace reports (Myntra SOR) can be linked to our products by barcode
+    for code in sorted(gt):
+        item(code)
     return {"asof": now.strftime("%Y-%m-%d %H:%M"), "since": since, "channels": CH,
             "items": ilist, "drop": D, "po": P, "poLines": L}
 

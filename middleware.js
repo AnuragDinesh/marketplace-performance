@@ -22,6 +22,9 @@ export default async function middleware(request) {
       status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' },
     });
   }
+  // Vercel's scheduled 9 pm Myntra price check signs its request with CRON_SECRET instead of a cookie.
+  const cron = (typeof process !== 'undefined' && process.env && process.env.CRON_SECRET) || '';
+  if (cron && url.pathname === '/api/myntra' && request.headers.get('authorization') === 'Bearer ' + cron) return;
   const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)mps_auth=([a-f0-9]{64})/);
   if (m && m[1] === (await token(pw))) return; // signed in: carry on to the page or API
   if (url.pathname.startsWith('/api/')) {

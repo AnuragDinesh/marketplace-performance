@@ -1,0 +1,328 @@
+"""
+Myntra SOR: daily selling-price capture + uploaded sales reports.
+
+GET  /api/myntra                       signed in  -> everything the SOR tab needs (sales, styles, price changes, runs, uploads)
+GET  /api/myntra  (Bearer CRON_SECRET)  Vercel cron, 9 pm IST -> runs the price check
+POST /api/myntra?op=run                 signed in  -> "Check prices now" (same as the cron)
+POST /api/myntra?op=upload              signed in  -> {file, from, to, rows:[[date, style, sku, qty, mrpTotal, articleType, category]]}
+                                                      replaces every date from..to, so overlapping files never double count
+
+Prices are stored only when they change (style, valid_from, price, mrp, oos). The price on any day is the latest
+row on or before that day. Each run is logged, so you can see which days were actually checked.
+"""
+import gzip, hashlib, hmac, json, os, re, ssl, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler
+
+DB_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+IST = timezone(timedelta(hours=5, minutes=30))
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-IN,en;q=0.9"}
+# Styles to check = styles in the uploaded sales reports and catalogue, plus whatever Myntra's Ten x You brand page lists.
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def authed(headers):
+    pw = os.environ.get("SITE_PASSWORD", "")
+    m = re.search(r"(?:^|;\s*)mps_auth=([a-f0-9]{64})", headers.get("Cookie") or "")
+    return bool(pw and m and hmac.compare_digest(m.group(1), hmac.new(pw.encode(), b"mpsales-v1", hashlib.sha256).hexdigest()))
+
+
+def is_cron(headers):
+    sec = os.environ.get("CRON_SECRET", "")
+    return bool(sec) and hmac.compare_digest(headers.get("Authorization") or "", "Bearer " + sec)
+
+
+def connect():
+    if DB_URL:
+        import pg8000.dbapi
+        u = urllib.parse.urlparse(DB_URL)
+        c = pg8000.dbapi.connect(
+            user=urllib.parse.unquote(u.username or ""), password=urllib.parse.unquote(u.password or ""),
+            host=u.hostname, port=u.port or 5432, database=(u.path or "/postgres").lstrip("/") or "postgres",
+            ssl_context=ssl.create_default_context(), timeout=20)
+        return c, "%s"
+    import sqlite3
+    return sqlite3.connect(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "local-customers.db")), "?"
+
+
+SCHEMA = [
+    "CREATE TABLE IF NOT EXISTS mps_my_styles (style_id TEXT PRIMARY KEY, name TEXT, article_type TEXT, category TEXT, first_seen TEXT, colour TEXT, sizes TEXT)",
+    "CREATE TABLE IF NOT EXISTS mps_my_price (style_id TEXT NOT NULL, valid_from TEXT NOT NULL, price REAL, mrp REAL, oos INTEGER, PRIMARY KEY (style_id, valid_from))",
+    "CREATE TABLE IF NOT EXISTS mps_my_runs (run_date TEXT PRIMARY KEY, started_at TEXT, finished_at TEXT, source TEXT, checked INTEGER, ok INTEGER, failed INTEGER, changed INTEGER, note TEXT)",
+    "CREATE TABLE IF NOT EXISTS mps_my_sales (sale_date TEXT NOT NULL, style_id TEXT NOT NULL, sku_code TEXT NOT NULL, qty INTEGER, mrp_total REAL, upload_id TEXT, PRIMARY KEY (sale_date, style_id, sku_code))",
+    "CREATE TABLE IF NOT EXISTS mps_my_catalogue (sku_code TEXT PRIMARY KEY, style_id TEXT, gtin TEXT, item_code TEXT, size TEXT, source TEXT, updated_at TEXT)",
+    "CREATE TABLE IF NOT EXISTS mps_my_uploads (id TEXT PRIMARY KEY, uploaded_at TEXT, file_name TEXT, date_from TEXT, date_to TEXT, rows_n INTEGER, units INTEGER)",
+]
+
+
+def with_db(fn):
+    c, ph = connect()
+    try:
+        cur = c.cursor()
+        for q in SCHEMA:
+            cur.execute(q)
+        out = fn(cur, ph)
+        c.commit()
+        return out
+    finally:
+        c.close()
+
+
+def many(cur, ph, head, rows, tail="", width=None):
+    """Multi-row INSERT in chunks (one round trip per 400 rows instead of one per row)."""
+    if not rows:
+        return
+    w = width or len(rows[0])
+    for i in range(0, len(rows), 400):
+        chunk = rows[i:i + 400]
+        vals = ",".join("(" + ",".join([ph] * w) + ")" for _ in chunk)
+        cur.execute(f"{head} VALUES {vals} {tail}", [x for r in chunk for x in r])
+
+
+def now_ist():
+    return datetime.now(IST)
+
+
+# ---------------------------------------------------------------- price check
+def myx(url):
+    req = urllib.request.Request(url, headers={**UA, "Accept-Encoding": "gzip"})
+    r = urllib.request.urlopen(req, timeout=20)
+    raw = r.read()
+    b = (gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw).decode("utf-8", "replace")
+    m = re.search(r"window\.__myx\s*=\s*(\{.*?\})</script>", b, re.S)
+    return json.loads(m.group(1)) if m else None
+
+
+def fetch_style(sid):
+    for attempt in range(2):
+        try:
+            d = myx(f"https://www.myntra.com/{sid}")
+            p = (d or {}).get("pdpData") or {}
+            pr = p.get("price") or {}
+            if pr.get("discounted") or pr.get("mrp"):
+                return sid, {"price": pr.get("discounted") or pr.get("mrp"), "mrp": pr.get("mrp"),
+                             "oos": 1 if (p.get("flags") or {}).get("outOfStock") else 0, "name": p.get("name"),
+                             "at": (p.get("analytics") or {}).get("articleType"),
+                             "cat": (p.get("analytics") or {}).get("masterCategory"), "colour": p.get("baseColour"),
+                             "sizes": json.dumps({str(z.get("skuId")): str(z.get("label") or "") for z in (p.get("sizes") or []) if z.get("skuId")}, sort_keys=True)}
+            if d is not None and not p:
+                return sid, {"missing": True}
+        except Exception:
+            if attempt:
+                return sid, None
+            time.sleep(1.5)
+    return sid, None
+
+
+def brand_styles():
+    try:
+        d = myx("https://www.myntra.com/ten-x-you") or {}
+        return [str(x["productId"]) for x in d.get("searchData", {}).get("results", {}).get("products", []) if x.get("productId")]
+    except Exception:
+        return []
+
+
+def run_prices(source):
+    started = now_ist()
+    day = started.strftime("%Y-%m-%d")
+    t0 = time.time()
+
+    def known(cur, ph):
+        cur.execute("SELECT style_id FROM mps_my_styles UNION SELECT style_id FROM mps_my_catalogue")
+        return [r[0] for r in cur.fetchall() if r[0]]
+    ids = set(with_db(known)) | set(brand_styles())
+    ids = sorted(i for i in ids if i.isdigit())
+    with ThreadPoolExecutor(20) as ex:
+        res = dict(ex.map(fetch_style, ids))
+    got = {k: v for k, v in res.items() if v and not v.get("missing")}
+    failed = [k for k, v in res.items() if v is None]
+
+    def save(cur, ph):
+        cur.execute("SELECT style_id, valid_from, price, mrp, oos FROM mps_my_price ORDER BY style_id, valid_from")
+        hist = {}
+        for s, vf, p, m, o in cur.fetchall():
+            hist.setdefault(s, []).append((vf, p, m, o))
+        cur.execute("SELECT style_id, name, colour, sizes FROM mps_my_styles")
+        names = {s: (n, c, z) for s, n, c, z in cur.fetchall()}
+        ins, new_styles = [], []
+        for s, v in got.items():
+            rows = [r for r in hist.get(s, []) if r[0] < day]  # ignore an earlier run today: this run replaces it
+            prev = rows[-1] if rows else None
+            new = (float(v["price"]), float(v["mrp"] or v["price"]), int(v["oos"]))
+            if not prev or (float(prev[1] or 0), float(prev[2] or 0), int(prev[3] or 0)) != new:
+                ins.append((s, day, *new))
+            if s not in names:
+                new_styles.append((s, v.get("name"), v.get("at"), v.get("cat"), day, v.get("colour"), v.get("sizes")))
+            elif v.get("name") and names[s] != (v.get("name"), v.get("colour"), v.get("sizes")):
+                cur.execute(f"UPDATE mps_my_styles SET name={ph}, colour={ph}, sizes={ph}, category=COALESCE(category,{ph}) WHERE style_id={ph}",
+                            (v.get("name"), v.get("colour"), v.get("sizes"), v.get("cat"), s))
+        done = list(got)
+        for i in range(0, len(done), 400):
+            part = done[i:i + 400]
+            cur.execute(f"DELETE FROM mps_my_price WHERE valid_from={ph} AND style_id IN ({','.join([ph] * len(part))})", (day, *part))
+        many(cur, ph, "INSERT INTO mps_my_price (style_id, valid_from, price, mrp, oos)", ins)
+        many(cur, ph, "INSERT INTO mps_my_styles (style_id, name, article_type, category, first_seen, colour, sizes)", new_styles)
+        changed = len(ins)
+        note = f"{len(failed)} styles could not be read" if failed else ""
+        missing = sum(1 for v in res.values() if v and v.get("missing"))
+        if missing:
+            note = (note + "; " if note else "") + f"{missing} no longer on Myntra"
+        cur.execute(f"DELETE FROM mps_my_runs WHERE run_date={ph}", (day,))
+        cur.execute(f"INSERT INTO mps_my_runs (run_date, started_at, finished_at, source, checked, ok, failed, changed, note) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+                    (day, started.strftime("%Y-%m-%d %H:%M"), now_ist().strftime("%Y-%m-%d %H:%M"), source, len(ids), len(got), len(failed), changed, note))
+        return changed
+    if not got:
+        raise RuntimeError("Myntra returned no prices (the site may be blocking the check)")
+    changed = with_db(save)
+    return {"date": day, "checked": len(ids), "ok": len(got), "failed": len(failed), "changed": changed, "secs": round(time.time() - t0, 1)}
+
+
+# ---------------------------------------------------------------- sales upload
+def upload(data):
+    rows, f, t = data.get("rows") or [], str(data.get("from") or ""), str(data.get("to") or "")
+    if not (DATE.match(f) and DATE.match(t) and f <= t):
+        raise ValueError("The file's date range is missing")
+    if (datetime.fromisoformat(t) - datetime.fromisoformat(f)).days > 400:
+        raise ValueError("That file covers more than a year; upload it in smaller pieces")
+    agg, styles = {}, {}
+    for r in rows:
+        d, s, sku, q, m = str(r[0]), str(r[1]).strip(), str(r[2] or "").strip()[:60], int(r[3]), float(r[4] or 0)
+        if not DATE.match(d) or not s.isdigit() or not (f <= d <= t):
+            raise ValueError(f"Row dated {d} is outside {f} to {t}")
+        k = (d, s, sku)
+        a = agg.get(k, [0, 0.0])
+        a[0] += q; a[1] += m
+        agg[k] = a
+        styles[s] = (str(r[5] or "")[:60], str(r[6] or "")[:40])
+    uid = now_ist().strftime("%Y%m%d%H%M%S") + "-" + hashlib.sha1(json.dumps([f, t, len(rows)]).encode()).hexdigest()[:6]
+
+    def op(cur, ph):
+        cur.execute(f"SELECT DISTINCT sale_date FROM mps_my_sales WHERE sale_date>={ph} AND sale_date<={ph}", (f, t))
+        replaced = sorted(r[0] for r in cur.fetchall())
+        cur.execute(f"DELETE FROM mps_my_sales WHERE sale_date>={ph} AND sale_date<={ph}", (f, t))
+        many(cur, ph, "INSERT INTO mps_my_sales (sale_date, style_id, sku_code, qty, mrp_total, upload_id)",
+             [(d, s, sku, q, m, uid) for (d, s, sku), (q, m) in agg.items()])
+        cur.execute("SELECT style_id FROM mps_my_styles")
+        have = {r[0] for r in cur.fetchall()}
+        for s, (at, cat) in styles.items():
+            if s in have:
+                cur.execute(f"UPDATE mps_my_styles SET article_type=COALESCE(NULLIF({ph},''),article_type), category=COALESCE(NULLIF({ph},''),category) WHERE style_id={ph}", (at, cat, s))
+            else:
+                cur.execute(f"INSERT INTO mps_my_styles (style_id, name, article_type, category, first_seen) VALUES ({ph},{ph},{ph},{ph},{ph})",
+                            (s, None, at, cat, f))
+        units = sum(q for q, _ in agg.values())
+        cur.execute(f"INSERT INTO mps_my_uploads (id, uploaded_at, file_name, date_from, date_to, rows_n, units) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+                    (uid, now_ist().strftime("%Y-%m-%d %H:%M"), str(data.get("file") or "")[:160], f, t, len(agg), units))
+        return {"from": f, "to": t, "rows": len(agg), "units": units, "replaced": replaced}
+    return with_db(op)
+
+
+def catalogue(data):
+    rows, out, seen = data.get("rows") or [], [], set()
+    if len(rows) > 20000:
+        raise ValueError("That catalogue has more than 20,000 rows")
+    stamp = now_ist().strftime("%Y-%m-%d %H:%M")
+    src = str(data.get("file") or "upload")[:120]
+    for r in rows:
+        sku, sid, g, ic, sz = (str(x or "").strip() for x in (list(r) + [""] * 5)[:5])
+        if not sku or sku in seen:
+            continue
+        if g and not re.fullmatch(r"\d{8,14}", g):
+            raise ValueError(f"GTIN {g} for {sku} isn't a barcode number")
+        if not g and not ic:
+            continue
+        seen.add(sku)
+        out.append((sku[:60], sid[:20], g, ic[:80], sz[:20], src, stamp))
+
+    def op(cur, ph):
+        cur.execute("SELECT sku_code FROM mps_my_catalogue")
+        have = {r[0] for r in cur.fetchall()}
+        many(cur, ph, "INSERT INTO mps_my_catalogue (sku_code, style_id, gtin, item_code, size, source, updated_at)", out,
+             "ON CONFLICT (sku_code) DO UPDATE SET style_id=COALESCE(NULLIF(excluded.style_id,''), mps_my_catalogue.style_id), "
+             "gtin=excluded.gtin, item_code=excluded.item_code, size=COALESCE(NULLIF(excluded.size,''), mps_my_catalogue.size), "
+             "source=excluded.source, updated_at=excluded.updated_at")
+        return {"saved": len(out), "new": sum(1 for r in out if r[0] not in have)}
+    return with_db(op)
+
+
+def everything():
+    def op(cur, ph):
+        out = {}
+        cur.execute("SELECT sale_date, style_id, sku_code, qty, mrp_total FROM mps_my_sales ORDER BY sale_date")
+        out["sales"] = [[d, s, k, int(q or 0), round(float(m or 0), 2)] for d, s, k, q, m in cur.fetchall()]
+        cur.execute("SELECT style_id, name, article_type, category, colour, sizes FROM mps_my_styles")
+        out["styles"] = {s: [n, a, c, col, json.loads(z) if z else {}] for s, n, a, c, col, z in cur.fetchall()}
+        cur.execute("SELECT sku_code, style_id, gtin, item_code, size, updated_at FROM mps_my_catalogue")
+        out["catalogue"] = [list(r) for r in cur.fetchall()]
+        cur.execute("SELECT style_id, valid_from, price, mrp, oos FROM mps_my_price ORDER BY style_id, valid_from")
+        out["prices"] = [[s, v, p, m, int(o or 0)] for s, v, p, m, o in cur.fetchall()]
+        cur.execute("SELECT run_date, started_at, finished_at, source, checked, ok, failed, changed, note FROM mps_my_runs ORDER BY run_date DESC")
+        out["runs"] = [list(r) for r in cur.fetchall()]
+        cur.execute("SELECT uploaded_at, file_name, date_from, date_to, rows_n, units FROM mps_my_uploads ORDER BY uploaded_at DESC")
+        out["uploads"] = [list(r) for r in cur.fetchall()]
+        return out
+    d = with_db(op)
+    d["today"] = now_ist().strftime("%Y-%m-%d")
+    return d
+
+
+class handler(BaseHTTPRequestHandler):
+    def _json(self, code, obj):
+        body = json.dumps(obj, separators=(",", ":")).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _nodb(self):
+        if ON_VERCEL and not DB_URL:
+            self._json(503, {"error": "Shared storage isn't connected. Connect the Neon database in Vercel → Storage, then redeploy."})
+            return True
+        return False
+
+    def do_GET(self):
+        if is_cron(self.headers):
+            if self._nodb():
+                return
+            try:
+                return self._json(200, run_prices("auto, 9 pm"))
+            except Exception as e:
+                return self._json(500, {"error": f"{type(e).__name__}: {e}"[:300]})
+        if not authed(self.headers):
+            return self._json(401, {"error": "login"})
+        if self._nodb():
+            return
+        try:
+            self._json(200, everything())
+        except Exception as e:
+            self._json(500, {"error": f"Couldn't read the Myntra SOR data ({type(e).__name__})"})
+
+    def do_POST(self):
+        if not authed(self.headers):
+            return self._json(401, {"error": "login"})
+        if self._nodb():
+            return
+        op = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("op", [""])[0]
+        try:
+            if op == "run":
+                return self._json(200, run_prices("manual"))
+            if op == "catalogue":
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 8_000_000:
+                    return self._json(413, {"error": "That file is too big."})
+                return self._json(200, catalogue(json.loads(self.rfile.read(n) or b"{}")))
+            if op == "upload":
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 8_000_000:
+                    return self._json(413, {"error": "That file is too big. Upload a month or less at a time."})
+                return self._json(200, upload(json.loads(self.rfile.read(n) or b"{}")))
+            self._json(400, {"error": "Bad request"})
+        except (ValueError, TypeError, KeyError, IndexError) as e:
+            self._json(400, {"error": str(e) or "That file couldn't be read"})
+        except Exception as e:
+            self._json(500, {"error": f"{type(e).__name__}: {e}"[:300]})
