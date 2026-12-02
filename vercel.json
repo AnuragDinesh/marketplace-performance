@@ -58,6 +58,10 @@
     {
       "path": "/api/myntra",
       "schedule": "30 15 * * *"
+    },
+    {
+      "path": "/api/myntra?step=collect",
+      "schedule": "30 16 * * *"
     }
   ]
 }

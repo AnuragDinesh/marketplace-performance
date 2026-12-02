@@ -19,7 +19,7 @@ Static dashboard (`index.html`, `login.html`) plus three Python functions:
 | `ERP_API_SECRET` | ERP API secret |
 | `DATABASE_URL` | Added automatically when you connect a Neon database (Storage tab) |
 | `CRON_SECRET` | Any long random text. Vercel sends it with the 9 pm price check so only Vercel can trigger it. |
-| `APIFY_PROXY_PASSWORD` | Apify Console → Proxy → Password. Myntra blocks Vercel's servers, so the price check goes through Apify's Indian residential proxy (about $8/GB; a day's check is roughly 5–10 MB). |
+| `APIFY_TOKEN` | Apify Console → Settings → API & Integrations → Personal API token. Myntra blocks Vercel's servers, so the price check runs as a job on Apify (Cheerio Scraper through Apify's Indian residential proxy); Vercel starts it at 9 pm and collects it at 10 pm or on the next dashboard load. |
 
 Without `SITE_PASSWORD` the site stays locked and says so. Without a database the customer lists show the defaults and can't be changed.
 

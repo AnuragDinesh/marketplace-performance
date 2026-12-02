@@ -569,7 +569,7 @@ async function addCustomer(){const inp=$("#newCust"),err=$("#custErr");const v=(
 let M=null,M_LOADING=false,M_ERR="",RUNNING=false;
 const sorOn=ch=>ch===0||ch==null;
 async function loadM(){if(M_LOADING)return;M_LOADING=true;
-  try{const r=await fetch("/api/myntra");if(r.status===401){location.replace("/login.html");return}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't load the Myntra SOR data");prepM(j);M=j;M_ERR=""}
+  try{const r=await fetch("/api/myntra");if(r.status===401){location.replace("/login.html");return}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't load the Myntra SOR data");prepM(j);M=j;M_ERR="";if(typeof jobRunning==="function"&&jobRunning()&&!RUNNING){RUNNING=true;pollJob()}}
   catch(e){M_ERR=e.message||"Couldn't load the Myntra SOR data"}
   M_LOADING=false;if(D)render()}
 function prepM(j){const H={};for(const [s,v,p,m,o] of j.prices)(H[s]||(H[s]=[])).push([v,p,m,o]);j.H=H;
@@ -598,7 +598,7 @@ function sorBar(){
   return `<div class="sorbar"><div class="sorinfo">
     <div><span class="k">Sales reports</span>${lastDay?`Uploaded up to <b>${fmtDay(lastDay)}</b> · ${covered.length} day${covered.length>1?"s":""}${gaps.length?` · <span class="down">${gaps.length} day${gaps.length>1?"s":""} missing: ${gaps.slice(0,4).map(d=>fmtD(d)).join(", ")}${gaps.length>4?"…":""}</span>`:""}`:"Nothing uploaded yet"}</div>
     <div><span class="k">Catalogue</span>${(()=>{const c=catStats();return c.n?`${num(c.n)} Myntra SKUs · <b>${c.linkedPct.toFixed(0)}%</b> of units sold linked to our items${c.miss?` · <span class="down">${num(c.miss)} sold SKU${c.miss>1?"s":""} missing</span>`:""}`:`<span class="down">Not uploaded yet, so products show under Myntra names</span>`})()}</div>
-    <div><span class="k">Myntra prices</span>${lastRun?`Checked <b>${fmtD(lastRun[0])}, ${lastRun[2].slice(11)}</b> · ${lastRun[5]} styles · ${lastRun[7]} changed`:"Not checked yet"}${warn?` · <span class="down">${esc(warn)}</span>`:""}</div></div>
+    <div><span class="k">Myntra prices</span>${jobRunning()?`<b>Checking now on Apify</b> (started ${esc(M.job[1].slice(11))}) · `:""}${lastRun?`Checked <b>${fmtD(lastRun[0])}, ${lastRun[2].slice(11)}</b> · ${lastRun[5]} styles · ${lastRun[7]} changed`:"Not checked yet"}${warn?` · <span class="down">${esc(warn)}</span>`:""}</div></div>
     <div class="tools" style="margin-left:auto"><details class="picker"><summary>Catalogue</summary><div class="menu"><button type="button" data-catup="1">Upload catalogue</button><button type="button" data-cattpl="1">Download template</button><button type="button" data-catmiss="1">Download missing SKUs${(()=>{const m=catStats().miss;return m?` (${m})`:""})()}</button><div class="mn">Links Myntra SKU codes to our items by GTIN. Fill in the missing SKUs file and upload it to link them.</div></div></details><button class="btn" type="button" data-prices="1">Prices by day</button><button class="btn primary" type="button" data-sorup="1">Upload sales report</button></div></div>`}
 function sorView(R,ch){
   if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading Myntra SOR…</div></div>`}
@@ -742,9 +742,11 @@ function buildSorProducts(id,rows,R){
 // Loud warnings when the nightly price check can't run, or no price has been captured yet (values would read ₹0)
 function setupBanner(){const m=[];
   if(M.cron===false)m.push(`<b>The 9 pm price check is switched off.</b> Vercel needs an environment variable called <code>CRON_SECRET</code> (any long random text) to get past the password gate. Add it in Vercel → Settings → Environment Variables, then redeploy.`);
-  if(M.proxy===false)m.push(`<b>Myntra blocks Vercel's servers, so prices are fetched through Apify.</b> Add an environment variable called <code>APIFY_PROXY_PASSWORD</code> in Vercel (the password from Apify Console → Proxy), then redeploy.`);
-  if(!M.prices.length)m.push(`<b>No Myntra prices captured yet, so sales values show as ₹0.</b> Click <b>Check prices now</b> (in Prices by day) to fetch today's prices; uploaded days will then be valued with them, marked as estimated.`);
-  return m.length?`<div class="panel" style="border-color:var(--bad);margin-bottom:14px">${m.map(x=>`<p style="margin:4px 0;font-size:13.5px">⚠ ${x}</p>`).join("")}${!M.prices.length?`<button class="btn primary" type="button" data-prun="1" ${RUNNING?"disabled":""} style="margin-top:6px">${RUNNING?"Checking… about 15 s":"Check prices now"}</button>`:""}</div>`:""}
+  if(M.apify===false)m.push(`<b>Prices need Apify.</b> Myntra blocks Vercel's servers, so the check runs as a job on Apify. Add an environment variable called <code>APIFY_TOKEN</code> in Vercel (Apify Console → Settings → API &amp; Integrations → Personal API token), then redeploy.`);
+  if(M.jobError)m.push(`<b>Couldn't read the last Apify price job:</b> ${esc(M.jobError)}`);
+  if(M.job&&M.job[0]==="failed")m.push(`<b>The last price check on Apify failed</b> (started ${esc(M.job[1])}): ${esc(M.job[2]||"")}`);
+  if(!M.prices.length)m.push(`<b>No Myntra prices captured yet, so sales values show as ₹0.</b> Click <b>Check prices now</b> to fetch today's prices (it runs on Apify and takes 2–4 minutes); uploaded days will then be valued with them, marked as estimated.`);
+  return m.length?`<div class="panel" style="border-color:var(--bad);margin-bottom:14px">${m.map(x=>`<p style="margin:4px 0;font-size:13.5px">⚠ ${x}</p>`).join("")}${!M.prices.length?`<button class="btn primary" type="button" data-prun="1" ${RUNNING||jobRunning()?"disabled":""} style="margin-top:6px">${RUNNING||jobRunning()?"Checking on Apify…":"Check prices now"}</button>`:""}</div>`:""}
 /* ---------- Total sell-through = Dropship + SOR (Myntra SOR is the only SOR so far) ---------- */
 function totalView(R,ch){
   if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading…</div></div>`}
@@ -813,12 +815,17 @@ function priceModal(){
     <p class="muted" style="margin:6px 0 12px;font-size:13px">${run?`Checked ${fmtDay(d)} at ${esc(run[2].slice(11))} (${esc(run[3])}): ${run[5]} of ${run[4]} styles read, ${run[0]===days[0]?"first check":nChg+" changed since "+fmtD(prevRun)}.${run[8]?" "+esc(run[8])+".":""}`:"No check ran on this day; showing the last known prices."} Selling price is the price Myntra shows shoppers, incl. GST.</p>
     <div class="ph" style="margin-bottom:8px"><span class="hint">${rows.length} styles</span>${tableTools("myprice").replace('<div class="tools">','<div class="tools"><details class="picker"><summary>Price history</summary><div class="menu"><button type="button" data-pwide="xlsx">Excel, one column per day</button><button type="button" data-pwide="csv">CSV, one column per day</button><div class="mn">Every style\'s price on every day a check ran.</div></div></details>')}</div>
     <div class="tw" id="tb-myprice" style="max-height:52vh">${tableHTML("myprice")}</div>
-    <div style="display:flex;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Checked automatically every night at 9 pm. Only changes are stored.</span><span style="display:flex;gap:8px"><button class="btn" type="button" data-prun="1" ${RUNNING?"disabled":""}>${RUNNING?"Checking… about 30 s":"Check prices now"}</button><button class="btn primary" type="button" data-pclose="1">Done</button></span></div></div>`}
+    <div style="display:flex;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Checked automatically every night at 9 pm. Only changes are stored.</span><span style="display:flex;gap:8px"><button class="btn" type="button" data-prun="1" ${RUNNING||jobRunning()?"disabled":""}>${RUNNING||jobRunning()?"Checking on Apify… 2–4 min":"Check prices now"}</button><button class="btn primary" type="button" data-pclose="1">Done</button></span></div></div>`}
 function priceHistoryRows(){const days=M.runDates;const out=[["Style ID","Style","Colour","Category","MRP (latest)",...days.map(d=>fmtD(d,{day:"numeric",month:"short",year:"numeric"}))]];
   for(const s of Object.keys(M.H).sort((a,b)=>myName(a).localeCompare(myName(b)))){const h=M.H[s];const last=h[h.length-1];out.push([s,myName(s),myCol(s),myCat(s),last[2],...days.map(d=>h[0][0]>d?"":priceAt(s,d).p)])}
   return out}
+// On Vercel the check runs as an Apify job: start it, then reload every 15 s until its prices are collected.
+const jobRunning=()=>M&&M.job&&M.job[0]==="running";
+let POLL=null;function pollJob(){clearTimeout(POLL);let n=0;const tick=async()=>{n++;await loadM();if(jobRunning()&&n<40)POLL=setTimeout(tick,15000);else{RUNNING=false;render();if(M&&M.job&&M.job[0]==="saved")toast("Prices saved: "+M.job[2]);else if(M&&M.job&&M.job[0]==="failed")toast("The price check failed: "+M.job[2])}};POLL=setTimeout(tick,15000)}
 async function runPrices(){if(RUNNING)return;RUNNING=true;render();
-  try{const r=await fetch("/api/myntra?op=run",{method:"POST"});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"The check failed");toast(`Checked ${j.ok} styles: ${j.changed} price${j.changed===1?"":"s"} changed`);RUNNING=false;S.priceDay=j.date;await loadM()}
+  try{const r=await fetch("/api/myntra?op=run",{method:"POST"});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"The check failed");
+    if(j.started||j.running){toast(j.started?`Price check started on Apify for ${j.styles} styles. It takes about 2–4 minutes; you can keep working.`:"A price check is already running. Waiting for it to finish.");await loadM();RUNNING=true;render();pollJob();return}
+    toast(`Checked ${j.ok} styles: ${j.changed} price${j.changed===1?"":"s"} changed`);RUNNING=false;S.priceDay=j.date;await loadM()}
   catch(e){RUNNING=false;toast(e.message);render()}}
 
 /* upload */
