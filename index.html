@@ -602,7 +602,7 @@ function sorBar(){
     <div class="tools" style="margin-left:auto"><details class="picker"><summary>Catalogue</summary><div class="menu"><button type="button" data-catup="1">Upload catalogue</button><button type="button" data-cattpl="1">Download template</button><button type="button" data-catmiss="1">Download missing SKUs${(()=>{const m=catStats().miss;return m?` (${m})`:""})()}</button><div class="mn">Links Myntra SKU codes to our items by GTIN. Fill in the missing SKUs file and upload it to link them.</div></div></details><button class="btn" type="button" data-prices="1">Prices by day</button><button class="btn primary" type="button" data-sorup="1">Upload sales report</button></div></div>`}
 function sorView(R,ch){
   if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading Myntra SOR…</div></div>`}
-  let h=sorBar();
+  let h=sorBar()+setupBanner();
   if(!M.sales.length)return h+`<div class="panel soon"><span class="tag">Step 1</span><h2>Upload Myntra's sales report</h2><p>Download the SOR sales report from the Myntra partner portal (one day or several) and upload it here. Each day's units are valued at the selling price Myntra showed that day, which this dashboard checks every night at 9 pm.</p><button class="btn primary" type="button" data-sorup="1">Upload sales report</button></div>`;
   const rows=sorRows(R),prev=sorRows(R.prev);const a=sorAgg(rows),b=sorAgg(prev);const lbl=R.prev.label;
   let pc=0,pn=0;for(let d=R.prev.s;d<=R.prev.e;d=addDays(d,1)){pn++;if(M.cover.has(d))pc++}
@@ -739,6 +739,12 @@ function buildSorProducts(id,rows,R){
   T[id].extraTools=`<div class="seg"><button data-pv="total" aria-pressed="${!daily}" type="button">Period total</button><button data-pv="daily" aria-pressed="${daily}" type="button">Day by day</button></div>${daily?`<div class="seg"><button data-pm="units" aria-pressed="${mk==="units"}" type="button">Units</button><button data-pm="val" aria-pressed="${mk==="val"}" type="button">Value</button></div>`:""}`}
 
 
+// Loud warnings when the nightly price check can't run, or no price has been captured yet (values would read ₹0)
+function setupBanner(){const m=[];
+  if(M.cron===false)m.push(`<b>The 9 pm price check is switched off.</b> Vercel needs an environment variable called <code>CRON_SECRET</code> (any long random text) to get past the password gate. Add it in Vercel → Settings → Environment Variables, then redeploy.`);
+  if(M.proxy===false)m.push(`<b>Myntra blocks Vercel's servers, so prices are fetched through Apify.</b> Add an environment variable called <code>APIFY_PROXY_PASSWORD</code> in Vercel (the password from Apify Console → Proxy), then redeploy.`);
+  if(!M.prices.length)m.push(`<b>No Myntra prices captured yet, so sales values show as ₹0.</b> Click <b>Check prices now</b> (in Prices by day) to fetch today's prices; uploaded days will then be valued with them, marked as estimated.`);
+  return m.length?`<div class="panel" style="border-color:var(--bad);margin-bottom:14px">${m.map(x=>`<p style="margin:4px 0;font-size:13.5px">⚠ ${x}</p>`).join("")}${!M.prices.length?`<button class="btn primary" type="button" data-prun="1" ${RUNNING?"disabled":""} style="margin-top:6px">${RUNNING?"Checking… about 15 s":"Check prices now"}</button>`:""}</div>`:""}
 /* ---------- Total sell-through = Dropship + SOR (Myntra SOR is the only SOR so far) ---------- */
 function totalView(R,ch){
   if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading…</div></div>`}
@@ -749,7 +755,7 @@ function totalView(R,ch){
   const lastUp=[...M.cover].sort().pop()||"";for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d<=ASOF_D){cn++;if(M.cover.has(d))cc++}}
   const lbl=R.prev.label;const dl=(x,y)=>pc===pn?delta(x,y,lbl):`<span class="muted">SOR for the ${esc(lbl)} ${pc?`only ${pc} of ${pn} days`:"not"} uploaded</span>`;
   const tu=A.d.u+A.s.u,tv=A.d.v+A.s.v,pu=B.d.u+B.s.u,pv=B.d.v+B.s.v;
-  let h=`<div class="tiles">
+  let h=setupBanner()+`<div class="tiles">
   <div class="tile"><div class="k" title="Dropship order value + SOR units × Myntra selling price, incl. GST">Total sell-through</div><div class="v">${lakh(tv)}</div><div class="d">${dl(tv,pv)}</div></div>
   <div class="tile"><div class="k">Units</div><div class="v">${num(tu)}</div><div class="d">${dl(tu,pu)}</div></div>
   <div class="tile"><div class="k">Dropship</div><div class="v">${lakh(A.d.v)}</div><div class="d"><span class="muted">${num(A.d.u)} units · ${tv?(A.d.v/tv*100).toFixed(0):0}% of value</span></div></div>

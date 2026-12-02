@@ -10,7 +10,7 @@ POST /api/myntra?op=upload              signed in  -> {file, from, to, rows:[[da
 Prices are stored only when they change (style, valid_from, price, mrp, oos). The price on any day is the latest
 row on or before that day. Each run is logged, so you can see which days were actually checked.
 """
-import gzip, hashlib, hmac, json, os, re, ssl, time, urllib.parse, urllib.request
+import hashlib, hmac, json, threading, zlib, os, re, ssl, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
@@ -87,13 +87,40 @@ def now_ist():
 
 
 # ---------------------------------------------------------------- price check
+# Myntra refuses data-centre servers (like Vercel's), so on Vercel the pages are fetched through Apify's
+# Indian residential proxy. Set APIFY_PROXY_PASSWORD (Apify Console -> Proxy -> Password) in Vercel.
+PROXY_PW = os.environ.get("APIFY_PROXY_PASSWORD", "").strip()
+if PROXY_PW:
+    _p = "http://groups-RESIDENTIAL,country-IN:" + urllib.parse.quote(PROXY_PW, safe="") + "@proxy.apify.com:8000"
+    OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({"http": _p, "https": _p}))
+else:
+    OPENER = urllib.request.build_opener()
+ERRS, ERR_LOCK = {}, threading.Lock()
+
+
+def note_err(kind):
+    with ERR_LOCK:
+        ERRS[kind] = ERRS.get(kind, 0) + 1
+
+
 def myx(url):
+    """Read the page only until Myntra's embedded product data has arrived (proxy traffic is billed per GB)."""
     req = urllib.request.Request(url, headers={**UA, "Accept-Encoding": "gzip"})
-    r = urllib.request.urlopen(req, timeout=20)
-    raw = r.read()
-    b = (gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw).decode("utf-8", "replace")
-    m = re.search(r"window\.__myx\s*=\s*(\{.*?\})</script>", b, re.S)
-    return json.loads(m.group(1)) if m else None
+    r = OPENER.open(req, timeout=25)
+    try:
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS) if r.headers.get("Content-Encoding") == "gzip" else None
+        buf, start = "", -1
+        while True:
+            chunk = r.read(32768)
+            if not chunk:
+                break
+            buf += (dec.decompress(chunk) if dec else chunk).decode("utf-8", "replace")
+            m = re.search(r"window\.__myx\s*=\s*(\{.*?\})</script>", buf, re.S)
+            if m:
+                return json.loads(m.group(1))
+        return None
+    finally:
+        r.close()
 
 
 def fetch_style(sid):
@@ -110,10 +137,18 @@ def fetch_style(sid):
                              "sizes": json.dumps({str(z.get("skuId")): str(z.get("label") or "") for z in (p.get("sizes") or []) if z.get("skuId")}, sort_keys=True)}
             if d is not None and not p:
                 return sid, {"missing": True}
-        except Exception:
+        except urllib.error.HTTPError as e:
             if attempt:
+                note_err(f"HTTP {e.code}")
                 return sid, None
             time.sleep(1.5)
+        except Exception as e:
+            if attempt:
+                # e.g. "Tunnel connection failed: 407 Proxy Authentication Required" when the proxy password is wrong
+                note_err(f"{type(e).__name__}: {getattr(e, 'reason', e)}"[:90])
+                return sid, None
+            time.sleep(1.5)
+    note_err("page without product data")
     return sid, None
 
 
@@ -129,13 +164,14 @@ def run_prices(source):
     started = now_ist()
     day = started.strftime("%Y-%m-%d")
     t0 = time.time()
+    ERRS.clear()
 
     def known(cur, ph):
         cur.execute("SELECT style_id FROM mps_my_styles UNION SELECT style_id FROM mps_my_catalogue")
         return [r[0] for r in cur.fetchall() if r[0]]
     ids = set(with_db(known)) | set(brand_styles())
     ids = sorted(i for i in ids if i.isdigit())
-    with ThreadPoolExecutor(20) as ex:
+    with ThreadPoolExecutor(24) as ex:
         res = dict(ex.map(fetch_style, ids))
     got = {k: v for k, v in res.items() if v and not v.get("missing")}
     failed = [k for k, v in res.items() if v is None]
@@ -175,7 +211,9 @@ def run_prices(source):
                     (day, started.strftime("%Y-%m-%d %H:%M"), now_ist().strftime("%Y-%m-%d %H:%M"), source, len(ids), len(got), len(failed), changed, note))
         return changed
     if not got:
-        raise RuntimeError("Myntra returned no prices (the site may be blocking the check)")
+        why = ", ".join(f"{k} ×{v}" for k, v in sorted(ERRS.items(), key=lambda x: -x[1])) or "no styles to check"
+        print(f"price check failed for {len(ids)} styles: {why}; proxy={'on' if PROXY_PW else 'off'}")
+        raise RuntimeError(f"Myntra returned no prices for {len(ids)} styles ({why}).{'' if PROXY_PW else ' Myntra blocks Vercel: add APIFY_PROXY_PASSWORD in Vercel.'}")
     changed = with_db(save)
     return {"date": day, "checked": len(ids), "ok": len(got), "failed": len(failed), "changed": changed, "secs": round(time.time() - t0, 1)}
 
@@ -266,6 +304,8 @@ def everything():
         return out
     d = with_db(op)
     d["today"] = now_ist().strftime("%Y-%m-%d")
+    d["cron"] = bool(os.environ.get("CRON_SECRET"))  # the nightly check can only get past the password gate with this set
+    d["proxy"] = bool(PROXY_PW) if ON_VERCEL else None
     return d
 
 
