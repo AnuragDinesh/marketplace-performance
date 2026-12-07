@@ -380,14 +380,15 @@ function render(){lanes();periodUI();const R=range();
   const isOther=S.tab==="Other",isAll=S.tab==="overview";const ch=isAll?null:isOther?OTHER:CH.indexOf(S.tab);
   const subs=isOther?["po"]:S.tab==="Scapia"?["drop"]:sorOn(ch)?["tot","drop","sor","po"]:["drop","sor","po"];const sub=subs.includes(S.sub[S.tab])?S.sub[S.tab]:subs[0];
   const sorLive=sub==="sor"&&sorOn(ch);const showF=sub==="drop"||sub==="tot"||sorLive;const b3=$("#bar3");b3.hidden=!showF;
-  b3.innerHTML=sorLive?`${catFilter()}<span class="subnote">Value = units × the selling price Myntra showed on each sale date, incl. GST.</span>`:showF?`${catFilter()}${incSeg()}<span class="subnote">Both filters apply to every number below. Values include GST.</span>`:"";
+  b3.innerHTML=sorLive?`${catFilter()}<span class="subnote">${ch===2?"Value = Amazon's Ordered Revenue, incl. GST.":ch===0?"Value = units × the selling price Myntra showed on each sale date, incl. GST.":"Myntra: units × Myntra's price that day. Amazon: Amazon's Ordered Revenue. Incl. GST."}</span>`:showF?`${catFilter()}${incSeg()}<span class="subnote">Both filters apply to every number below. Values include GST.</span>`:"";
   let h="";
   if(sub){const notes={tot:isAll?"Dropship from every marketplace + Myntra SOR, day by day":"Dropship + SOR: everything Myntra sold to customers, day by day",drop:"Customer orders the marketplace passes to us to ship",sor:isAll?"Myntra only for now: what Myntra sells from its own warehouse, out of stock we supplied":"What they sell from their own warehouse, out of stock we supplied",po:isAll?"What we billed against bulk POs, Myntra + Flipkart + Amazon combined":"What we billed against bulk POs: every Sales Invoice to the listed customers, with or without a Sales Order"};
     h+=`<div class="sub" role="tablist">${subs.length>1?subs.map(s=>`<button class="subtab" role="tab" data-sub="${s}" aria-selected="${sub===s}" type="button">${SUBS[s]}${s==="sor"&&!sorOn(ch)?' <span class="muted" style="font-size:11px">soon</span>':""}</button>`).join(""):""}<span class="subnote" style="${subs.length>1?"":"margin-left:0"}">${notes[sub]}</span>${sub==="po"&&ch!=null?`<button class="btn custbtn" type="button" data-custopen="1">Add / view customers <span class="muted">· ${(S.cust[ch]||[]).length}</span></button>`:""}</div>`}
-  if(sub!=="sor"||sorLive)h+=`<div class="rangeline"><h1>${sorLive?"Myntra":chName(ch)} ${SUBS[sub]} · ${R.label}</h1><span>${fmtD(R.s,{day:"numeric",month:"short",year:"numeric"})}${R.s!==R.e?" – "+fmtD(R.e,{day:"numeric",month:"short",year:"numeric"}):""}${S.p==="today"?" · up to "+ASOF.slice(11):""} · compared with ${R.prev.label}</span></div>`;
-  h+=sub==="tot"?totalView(R,ch):sub==="sor"?(sorLive?sorView(R,ch)+`<input type="file" id="sorFile" accept=".csv,.xlsx,.xls" hidden><input type="file" id="catFile" accept=".csv,.xlsx,.xls" hidden>`:sorSoon(chName(ch))):sub==="po"?poView(R,ch):isAll?overview(R):dropView(R,ch);
+  if(sub!=="sor"||sorLive)h+=`<div class="rangeline"><h1>${chName(ch)} ${SUBS[sub]} · ${R.label}</h1><span>${fmtD(R.s,{day:"numeric",month:"short",year:"numeric"})}${R.s!==R.e?" – "+fmtD(R.e,{day:"numeric",month:"short",year:"numeric"}):""}${S.p==="today"?" · up to "+ASOF.slice(11):""} · compared with ${R.prev.label}</span></div>`;
+  h+=sub==="tot"?comboView(R,ch,true):sub==="sor"?(sorLive&&ch===2?azView(R)+`<input type="file" id="azFile" accept=".xlsx,.xls,.csv" hidden>`:sorLive&&ch==null?comboView(R,null,false):sorLive?sorView(R,ch)+`<input type="file" id="sorFile" accept=".csv,.xlsx,.xls" hidden><input type="file" id="catFile" accept=".csv,.xlsx,.xls" hidden>`:sorSoon(chName(ch))):sub==="po"?poView(R,ch):isAll?overview(R):dropView(R,ch);
   if(S.custOpen&&sub==="po"&&ch!=null)h+=custPanel(ch);
-  if(sorLive&&M){if(S.priceOpen)h+=priceModal();if(S.upl)h+=uploadModal();if(S.catUp)h+=catModal()}
+  if(sorLive&&ch===0&&M){if(S.priceOpen)h+=priceModal();if(S.upl)h+=uploadModal();if(S.catUp)h+=catModal()}
+  if(sorLive&&ch===2&&AZ&&S.azUpl)h+=azUploadModal();
   $("#main").innerHTML=h;const ni=$("#newCust");if(ni&&S.custOpen)ni.focus();bindTips($("#main"));save();
 }
 function panel(key,title,hint,right,body){const c=!!S.collapsed[key];
@@ -567,7 +568,7 @@ async function addCustomer(){const inp=$("#newCust"),err=$("#custErr");const v=(
 /* ---------- Myntra SOR: uploaded sales reports × the price Myntra showed that day ---------- */
 // M.sales: [date, styleId, skuCode, qty, mrpTotal]; M.prices: [styleId, validFrom, price, mrp, oos] (rows only when something changed)
 let M=null,M_LOADING=false,M_ERR="",RUNNING=false;
-const sorOn=ch=>ch===0||ch==null;
+const sorOn=ch=>ch===0||ch===2||ch==null;
 async function loadM(){if(M_LOADING)return;M_LOADING=true;
   try{const r=await fetch("/api/myntra");if(r.status===401){location.replace("/login.html");return}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't load the Myntra SOR data");prepM(j);M=j;M_ERR="";if(typeof jobRunning==="function"&&jobRunning()&&!RUNNING){RUNNING=true;pollJob()}}
   catch(e){M_ERR=e.message||"Couldn't load the Myntra SOR data"}
@@ -748,54 +749,6 @@ function setupBanner(){const m=[];
   if(!M.prices.length)m.push(`<b>No Myntra prices captured yet, so sales values show as ₹0.</b> Click <b>Check prices now</b> to fetch today's prices (it runs on Apify and takes 2–4 minutes); uploaded days will then be valued with them, marked as estimated.`);
   return m.length?`<div class="panel" style="border-color:var(--bad);margin-bottom:14px">${m.map(x=>`<p style="margin:4px 0;font-size:13.5px">⚠ ${x}</p>`).join("")}${!M.prices.length?`<button class="btn primary" type="button" data-prun="1" ${RUNNING||jobRunning()?"disabled":""} style="margin-top:6px">${RUNNING||jobRunning()?"Checking on Apify…":"Check prices now"}</button>`:""}</div>`:""}
 /* ---------- Total sell-through = Dropship + SOR (Myntra SOR is the only SOR so far) ---------- */
-function totalView(R,ch){
-  if(!M){if(!M_LOADING&&!M_ERR)loadM();return M_ERR?`<div class="panel"><div class="empty">${esc(M_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading…</div></div>`}
-  const dz=(R)=>{const d=dropRows(R,ch).filter(ok);return{u:d.reduce((s,r)=>s+r[4],0),v:d.reduce((s,r)=>s+r[5],0),rows:d}};
-  const sz=R=>{const s=sorRows(R);return{u:s.reduce((a,r)=>a+r.q,0),v:s.reduce((a,r)=>a+r.v,0),rows:s}};
-  const A={d:dz(R),s:sz(R)},B={d:dz(R.prev),s:sz(R.prev)};
-  let pc=0,pn=0,cc=0,cn=0;for(let d=R.prev.s;d<=R.prev.e;d=addDays(d,1)){pn++;if(M.cover.has(d))pc++}
-  const lastUp=[...M.cover].sort().pop()||"";for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d<=ASOF_D){cn++;if(M.cover.has(d))cc++}}
-  const lbl=R.prev.label;const dl=(x,y)=>pc===pn?delta(x,y,lbl):`<span class="muted">SOR for the ${esc(lbl)} ${pc?`only ${pc} of ${pn} days`:"not"} uploaded</span>`;
-  const tu=A.d.u+A.s.u,tv=A.d.v+A.s.v,pu=B.d.u+B.s.u,pv=B.d.v+B.s.v;
-  let h=setupBanner()+`<div class="tiles">
-  <div class="tile"><div class="k" title="Dropship order value + SOR units × Myntra selling price, incl. GST">Total sell-through</div><div class="v">${lakh(tv)}</div><div class="d">${dl(tv,pv)}</div></div>
-  <div class="tile"><div class="k">Units</div><div class="v">${num(tu)}</div><div class="d">${dl(tu,pu)}</div></div>
-  <div class="tile"><div class="k">Dropship</div><div class="v">${lakh(A.d.v)}</div><div class="d"><span class="muted">${num(A.d.u)} units · ${tv?(A.d.v/tv*100).toFixed(0):0}% of value</span></div></div>
-  <div class="tile"><div class="k">SOR</div><div class="v">${lakh(A.s.v)}</div><div class="d"><span class="muted">${num(A.s.u)} units · ${tv?(A.s.v/tv*100).toFixed(0):0}% of value</span>${cc<cn?`<br><span class="down">SOR uploaded for ${cc} of ${cn} days${lastUp?`, up to ${fmtD(lastUp)}`:""}</span>`:""}</div></div></div>`;
-  // trend
-  const days=[];for(let d=R.s===R.e?addDays(R.e,-13):R.s;d<=R.e;d=addDays(d,1))days.push(d);
-  const isU=S.tm==="units";const DR=dropRows({s:days[0],e:days[days.length-1]},ch).filter(ok),SR=sorRows({s:days[0],e:days[days.length-1]});
-  const sd=days.map(d=>DR.filter(r=>r[0]===d).reduce((s,r)=>s+(isU?r[4]:r[5]),0)),ss=days.map(d=>SR.filter(r=>r.d===d).reduce((s,r)=>s+(isU?r.q:r.v),0));
-  const fm=isU?v=>num(v):(v,ax)=>ax?lakh(v).replace("₹",""):inr(v);const sh=isU?v=>v>=1e4?(v/1e3).toFixed(1)+"K":num(v):v=>v>=1e5?(v/1e5).toFixed(1)+"L":v>=1e3?(v/1e3).toFixed(1)+"K":String(Math.round(v));
-  const seg=`<div class="right"><div class="seg"><button data-tm="val" aria-pressed="${!isU}" type="button">Value</button><button data-tm="units" aria-pressed="${isU}" type="button">Units</button></div></div>`;
-  h+=panel("tottrend","Daily trend",R.s===R.e?"Last 14 days":"",seg,`<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Dropship</span><span><i class="sw" style="background:var(--s3)"></i>SOR</span>${days.some(d=>!M.cover.has(d)&&d<=ASOF_D)?`<span class="muted">Days with no SOR upload show dropship only</span>`:""}</div>${stackedBars(days,[sd,ss],["var(--s1)","var(--s3)"],fm,["Dropship","SOR"],sh)}`);
-  // day by day
-  const rows=[];for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d>ASOF_D)break;const dd=A.d.rows.filter(r=>r[0]===d),sr=A.s.rows.filter(r=>r.d===d);
-    const v={date:d,du:dd.reduce((s,r)=>s+r[4],0),dv:dd.reduce((s,r)=>s+r[5],0),su:M.cover.has(d)||sr.length?sr.reduce((s,r)=>s+r.q,0):null,sv:M.cover.has(d)||sr.length?sr.reduce((s,r)=>s+r.v,0):null,sorst:M.cover.has(d)?(sr.some(r=>r.est)?"Uploaded, estimated price":"Uploaded"):"Not uploaded"};
-    v.units=v.du+(v.su||0);v.val=v.dv+(v.sv||0);v.share=v.val?(v.sv||0)/v.val*100:0;rows.push({key:d,v})}
-  T.totday={file:(ch==null?"All":"Myntra")+"_total_sellthrough_by_day",rows,sort:{k:"date",dir:"desc"},
-    cols:[{k:"date",l:"Date",f:"d",fixed:true},{k:"du",l:"Dropship units",f:"n"},{k:"dv",l:"Dropship value",f:"r"},{k:"su",l:"SOR units",f:"n"},{k:"sv",l:"SOR value",f:"r"},{k:"units",l:"Total units",f:"n"},{k:"val",l:"Total value",f:"r"},{k:"share",l:"SOR share of value",f:"p",hide:true},{k:"sorst",l:"SOR report",f:"t"}],
-    total:{du:A.d.u,dv:A.d.v,su:A.s.u,sv:A.s.v,units:tu,val:tv,share:tv?A.s.v/tv*100:0},
-    note:`Dropship = ${ch==null?"all marketplaces'":"Myntra"} customer orders we ship (${S.incC?"including":"excluding"} cancelled), order value incl. GST. SOR = Myntra's sales from its own warehouse, units × Myntra's selling price that day, incl. GST.${ch==null?" Flipkart and Amazon SOR aren't included yet.":""}`};
-  h+=tablePanel("totday","Day by day","Dropship + SOR","totday");
-  // products: our items, dropship and SOR side by side
-  const top={};const nodeIn=(map,key,v)=>map[key]||(map[key]={key,v:{...v},m:{}});
-  const addTo=(chain,kind,u,val)=>{for(const n of chain){const v=n.v;v[kind+"u"]=(v[kind+"u"]||0)+u;v[kind+"v"]=(v[kind+"v"]||0)+val;v.units=(v.units||0)+u;v.val=(v.val||0)+val}};
-  const itemChain=it=>{const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:it[4]});s.tag=it[4];const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:it[4]});
-    return [s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4]})]};
-  for(const r of A.d.rows)addTo(itemChain(ITEMS[r[3]]),"d",r[4],r[5]);
-  for(const r of A.s.rows){const l=link(r.sku);if(l.i!=null)addTo(itemChain(ITEMS[l.i]),"s",r.q,r.v);
-    else{const s=nodeIn(top,"U\u0001"+r.s,{name:myName(r.s),style:myName(r.s),colour:myCol(r.s),cat:myCat(r.s)});s.tag="SOR, not linked to an ERP item";const sz=mySize(r.s,r.sku);
-      addTo([s,nodeIn(s.m,r.sku,{name:(r.sku||"(no SKU code)")+(sz?" · size "+sz:""),style:myName(r.s),colour:myCol(r.s),size:sz,cat:myCat(r.s)})],"s",r.q,r.v)}}
-  const fin=map=>Object.values(map).map(n=>{n.v.share=tv?(n.v.val||0)/tv*100:0;const k=fin(n.m);if(k.length)n.kids=k;delete n.m;return n});
-  T.totprod={file:(ch==null?"All":"Myntra")+"_total_sellthrough_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},
-    cols:[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS,{k:"du",l:"Dropship units",f:"n"},{k:"su",l:"SOR units",f:"n"},{k:"units",l:"Total units",f:"n"},{k:"dv",l:"Dropship value",f:"r",hide:true},{k:"sv",l:"SOR value",f:"r",hide:true},{k:"val",l:"Total value",f:"r"},{k:"share",l:"Share of value",f:"p"}],
-    xcols:[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"cat",l:"Category",f:"t"},{k:"du",l:"Dropship units",f:"n"},{k:"su",l:"SOR units",f:"n"},{k:"units",l:"Total units",f:"n"},{k:"dv",l:"Dropship value",f:"r"},{k:"sv",l:"SOR value",f:"r"},{k:"val",l:"Total value",f:"r"}],
-    total:{du:A.d.u,su:A.s.u,units:tu,dv:A.d.v,sv:A.s.v,val:tv,share:100},
-    note:"SOR units are matched to our items through the Myntra catalogue. SOR units that aren't linked yet show under their Myntra name."};
-  h+=tablePanel("totprod","Products","Click a style for colours, a colour for sizes","totprod");
-  return h}
-
 /* prices by day */
 function priceModal(){
   const days=M.runDates;if(!S.priceDay)S.priceDay=days[days.length-1]||M.today;const d=S.priceDay;
@@ -881,8 +834,184 @@ document.addEventListener("click",e=>{const el=e.target.closest("[data-sorup],[d
   if(d.upcancel){S.upl=null;render();return}
   if(d.upgo){sendUpload();return}
   if(d.prun){runPrices();return}
-  if(d.sorreload){M_ERR="";loadM();render();return}
+  if(d.sorreload){M_ERR="";AZ_ERR="";if(S.tab==="Amazon")loadAZ();else loadM();render();return}
   if(d.pwide){el.closest("details").open=false;doExport(null,d.pwide,priceHistoryRows(),"TenxYou_Myntra_price_history_"+(M.runDates[0]||"")+"_to_"+(M.runDates[M.runDates.length-1]||""))}});
+
+/* ---------- Amazon SOR: Vendor Central "Sales - ASIN" report, value = Amazon's Ordered Revenue ---------- */
+// AZ.sales: [date, gtin, units, revenue, shippedUnits, returns, spanDays]; span > 1 = spread evenly from a multi-day report
+let AZ=null,AZ_LOADING=false,AZ_ERR="";
+async function loadAZ(){if(AZ_LOADING)return;AZ_LOADING=true;
+  try{const r=await fetch("/api/amazon");if(r.status===401){location.replace("/login.html");return}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't load the Amazon SOR data");
+    j.cover=new Set();for(const u of j.uploads)for(let d=u[2];d<=u[3];d=addDays(d,1))j.cover.add(d);
+    j.span={};for(const r of j.sales)j.span[r[0]]=r[6];AZ=j;AZ_ERR=""}
+  catch(e){AZ_ERR=e.message||"Couldn't load the Amazon SOR data"}
+  AZ_LOADING=false;if(D)render()}
+const azItem=g=>{const i=gidx().g[gtinN(g)];return i===undefined?null:i};
+const azTitle=g=>{const t=AZ.items[g];return t&&t[1]?t[1].replace(/^Ten x You\s+(by Sachin Tendulkar\s+)?/i,""):"EAN "+g};
+const azCat=g=>{const i=azItem(g);return i==null?"Other":ITEMS[i][4]};
+function azRows(R){const out=[];for(const r of AZ.sales){if(r[0]<R.s||r[0]>R.e)continue;if(S.cat!=="All"&&azCat(r[1])!==S.cat)continue;
+  out.push({d:r[0],g:r[1],q:r[2],v:r[3],sh:r[4],rt:r[5],span:r[6],est:r[6]>1})}return out}
+
+/* sources of SOR rows, normalised for the combined views: {d,q,v,i (ERP item or null), us/un (style key/name when not linked), ukid, uc, usz, cat, est} */
+const SRC={
+  my:{name:"Myntra SOR",short:"Myntra",col:"var(--s3)",ok:()=>!!M,load:()=>{if(!M_LOADING&&!M_ERR)loadM()},err:()=>M_ERR,cover:()=>M.cover,
+    rows:R=>sorRows(R).map(r=>{const l=link(r.sku);return{d:r.d,q:r.q,v:r.v,i:l.i,us:"M"+r.s,un:myName(r.s),ukid:r.sku||"(no SKU code)",uc:myCol(r.s),usz:mySize(r.s,r.sku),cat:myCat(r.s),est:r.est,tag:"Myntra SOR, not linked to an ERP item"}})},
+  az:{name:"Amazon SOR",short:"Amazon",col:"var(--s4)",ok:()=>!!AZ,load:()=>{if(!AZ_LOADING&&!AZ_ERR)loadAZ()},err:()=>AZ_ERR,cover:()=>AZ.cover,
+    rows:R=>azRows(R).map(r=>({d:r.d,q:r.q,v:r.v,i:azItem(r.g),us:"A"+r.g,un:azTitle(r.g),ukid:"EAN "+r.g,uc:"",usz:"",cat:azCat(r.g),est:r.est,tag:"Amazon SOR, EAN not on an ERP item"}))}};
+const srcsFor=ch=>(ch==null?["my","az"]:ch===0?["my"]:ch===2?["az"]:[]).map(k=>SRC[k]);
+
+/* Total sell-through (withDrop) or combined SOR (All marketplaces → SOR) */
+function comboView(R,ch,withDrop){
+  const srcs=srcsFor(ch);
+  for(const s of srcs)if(!s.ok()){s.load();const e=s.err();return e?`<div class="panel"><div class="empty">${esc(e)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading…</div></div>`}
+  const dz=R=>{const d=withDrop?dropRows(R,ch).filter(ok):[];return{u:d.reduce((s,r)=>s+r[4],0),v:d.reduce((s,r)=>s+r[5],0),rows:d}};
+  const sz=(s,R)=>{const r=s.rows(R);return{u:r.reduce((a,x)=>a+x.q,0),v:r.reduce((a,x)=>a+x.v,0),rows:r}};
+  const A={d:dz(R),s:srcs.map(s=>sz(s,R))},B={d:dz(R.prev),s:srcs.map(s=>sz(s,R.prev))};
+  const sum=(X,k)=>X.d[k]+X.s.reduce((a,x)=>a+x[k],0);const tu=sum(A,"u"),tv=sum(A,"v"),pu=sum(B,"u"),pv=sum(B,"v");
+  const cov=(s,a,b,cap)=>{let c=0,n=0;for(let d=a;d<=b;d=addDays(d,1)){if(cap&&d>ASOF_D)break;n++;if(s.cover().has(d))c++}return[c,n]};
+  const prevFull=srcs.every(s=>{const [c,n]=cov(s,R.prev.s,R.prev.e);return c===n});
+  const lbl=R.prev.label;const dl=(x,y)=>prevFull?delta(x,y,lbl):`<span class="muted">SOR for the ${esc(lbl)} not fully uploaded</span>`;
+  const title=withDrop?"Total sell-through":"Total SOR";
+  let h=(srcs.includes(SRC.my)?setupBanner():"")+`<div class="tiles">
+  <div class="tile"><div class="k" title="Values incl. GST">${title}</div><div class="v">${lakh(tv)}</div><div class="d">${dl(tv,pv)}</div></div>
+  <div class="tile"><div class="k">Units</div><div class="v">${num(tu)}</div><div class="d">${dl(tu,pu)}</div></div>
+  ${withDrop?`<div class="tile"><div class="k">Dropship</div><div class="v">${lakh(A.d.v)}</div><div class="d"><span class="muted">${num(A.d.u)} units · ${tv?(A.d.v/tv*100).toFixed(0):0}% of value</span></div></div>`:""}
+  ${srcs.map((s,k)=>{const x=A.s[k];const [c,n]=cov(s,R.s,R.e,true);const last=[...s.cover()].sort().pop();return `<div class="tile"><div class="k">${s.name}</div><div class="v">${lakh(x.v)}</div><div class="d"><span class="muted">${num(x.u)} units · ${tv?(x.v/tv*100).toFixed(0):0}% of value</span>${c<n?`<br><span class="down">Uploaded for ${c} of ${n} days${last?`, up to ${fmtD(last)}`:""}</span>`:""}</div></div>`}).join("")}</div>`;
+  // trend
+  const days=[];for(let d=R.s===R.e?addDays(R.e,-13):R.s;d<=R.e;d=addDays(d,1))days.push(d);const TR={s:days[0],e:days[days.length-1]};
+  const isU=S.tm==="units";const DR=withDrop?dropRows(TR,ch).filter(ok):[];
+  const ser=[],cols=[],names=[];if(withDrop){ser.push(days.map(d=>DR.filter(r=>r[0]===d).reduce((s,r)=>s+(isU?r[4]:r[5]),0)));cols.push("var(--s1)");names.push("Dropship")}
+  srcs.forEach(s=>{const rr=s.rows(TR);ser.push(days.map(d=>rr.filter(r=>r.d===d).reduce((a,r)=>a+(isU?r.q:r.v),0)));cols.push(s.col);names.push(s.name)});
+  const fm=isU?v=>num(v):(v,ax)=>ax?lakh(v).replace("₹",""):inr(v);const sh=isU?v=>v>=1e4?(v/1e3).toFixed(1)+"K":num(v):v=>v>=1e5?(v/1e5).toFixed(1)+"L":v>=1e3?(v/1e3).toFixed(1)+"K":String(Math.round(v));
+  const seg=`<div class="right"><div class="seg"><button data-tm="val" aria-pressed="${!isU}" type="button">Value</button><button data-tm="units" aria-pressed="${isU}" type="button">Units</button></div></div>`;
+  h+=panel("tottrend","Daily trend",R.s===R.e?"Last 14 days":"",seg,`<div class="legend">${names.map((n,k)=>`<span><i class="sw" style="background:${cols[k]}"></i>${n}</span>`).join("")}${days.some(d=>d<=ASOF_D&&srcs.some(s=>!s.cover().has(d)))?`<span class="muted">Days without an SOR upload show only what is uploaded</span>`:""}</div>${stackedBars(days,ser,cols,fm,names,sh)}`);
+  // day by day
+  const rows=[];for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d>ASOF_D)break;const v={date:d,units:0,val:0};
+    if(withDrop){const dd=A.d.rows.filter(r=>r[0]===d);v.du=dd.reduce((s,r)=>s+r[4],0);v.dv=dd.reduce((s,r)=>s+r[5],0);v.units+=v.du;v.val+=v.dv}
+    srcs.forEach((s,k)=>{const sr=A.s[k].rows.filter(r=>r.d===d);const up=s.cover().has(d)||sr.length;v["su"+k]=up?sr.reduce((a,r)=>a+r.q,0):null;v["sv"+k]=up?sr.reduce((a,r)=>a+r.v,0):null;v.units+=v["su"+k]||0;v.val+=v["sv"+k]||0;
+      v["st"+k]=!up?"Not uploaded":sr.some(r=>r.est)?(s===SRC.az?"Spread from a multi-day report":"Uploaded, estimated price"):"Uploaded"});rows.push({key:d,v})}
+  const tcols=[{k:"date",l:"Date",f:"d",fixed:true}];const ttot={units:tu,val:tv};
+  if(withDrop){tcols.push({k:"du",l:"Dropship units",f:"n"},{k:"dv",l:"Dropship value",f:"r"});ttot.du=A.d.u;ttot.dv=A.d.v}
+  srcs.forEach((s,k)=>{tcols.push({k:"su"+k,l:s.name+" units",f:"n"},{k:"sv"+k,l:s.name+" value",f:"r"});ttot["su"+k]=A.s[k].u;ttot["sv"+k]=A.s[k].v});
+  tcols.push({k:"units",l:"Total units",f:"n"},{k:"val",l:"Total value",f:"r"},...srcs.map((s,k)=>({k:"st"+k,l:s.short+" report",f:"t"})));
+  const fileTag=(ch==null?"All":CH[ch])+(withDrop?"_total_sellthrough":"_SOR");
+  T.totday={file:fileTag+"_by_day",rows,sort:{k:"date",dir:"desc"},cols:tcols,total:ttot,
+    note:[withDrop?`Dropship = ${ch==null?"every marketplace's":CH[ch]} customer orders we ship (${S.incC?"including":"excluding"} cancelled), order value incl. GST.`:"",
+      srcs.includes(SRC.my)?"Myntra SOR = units × Myntra's selling price that day, incl. GST.":"",srcs.includes(SRC.az)?"Amazon SOR = Amazon's Ordered Revenue; multi-day reports are spread evenly over their days.":"",
+      ch==null?"Flipkart SOR isn't included yet.":""].filter(Boolean).join(" ")};
+  h+=tablePanel("totday","Day by day",withDrop?"Dropship + SOR":"SOR by marketplace","totday");
+  // products: our items, side by side
+  const top={};const nodeIn=(map,key,v)=>map[key]||(map[key]={key,v:{...v},m:{}});
+  const addTo=(chain,kind,u,val)=>{for(const n of chain){const v=n.v;v[kind+"u"]=(v[kind+"u"]||0)+u;v[kind+"v"]=(v[kind+"v"]||0)+val;v.units=(v.units||0)+u;v.val=(v.val||0)+val}};
+  const itemChain=it=>{const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:it[4]});s.tag=it[4];const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:it[4]});
+    return [s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4]})]};
+  if(withDrop)for(const r of A.d.rows)addTo(itemChain(ITEMS[r[3]]),"d",r[4],r[5]);
+  srcs.forEach((s,k)=>{for(const r of A.s[k].rows){if(r.i!=null)addTo(itemChain(ITEMS[r.i]),"s"+k,r.q,r.v);
+    else{const st=nodeIn(top,"U\u0001"+r.us,{name:r.un,style:r.un,colour:r.uc,cat:r.cat});st.tag=r.tag;addTo([st,nodeIn(st.m,r.ukid,{name:r.ukid+(r.usz?" · size "+r.usz:""),style:r.un,colour:r.uc,size:r.usz,cat:r.cat})],"s"+k,r.q,r.v)}}});
+  const fin=map=>Object.values(map).map(n=>{n.v.share=tv?(n.v.val||0)/tv*100:0;const kk=fin(n.m);if(kk.length)n.kids=kk;delete n.m;return n});
+  const pc=[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS];const px=[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"cat",l:"Category",f:"t"}];
+  const mc=[];const pt={units:tu,val:tv,share:100};
+  if(withDrop){mc.push({k:"du",l:"Dropship units",f:"n"});pt.du=A.d.u}
+  srcs.forEach((s,k)=>{mc.push({k:"s"+k+"u",l:s.name+" units",f:"n"});pt["s"+k+"u"]=A.s[k].u});
+  mc.push({k:"units",l:"Total units",f:"n"});
+  if(withDrop){mc.push({k:"dv",l:"Dropship value",f:"r",hide:true});pt.dv=A.d.v}
+  srcs.forEach((s,k)=>{mc.push({k:"s"+k+"v",l:s.name+" value",f:"r",hide:true});pt["s"+k+"v"]=A.s[k].v});
+  mc.push({k:"val",l:"Total value",f:"r"},{k:"share",l:"Share of value",f:"p"});
+  T.totprod={file:fileTag+"_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},cols:[...pc,...mc],xcols:[...px,...mc.filter(c=>c.k!=="share")],total:pt,
+    note:"SOR units are matched to our items by GTIN (Myntra through the Myntra catalogue, Amazon through the EAN in its report). Anything not linked shows under the marketplace's own name."};
+  h+=tablePanel("totprod","Products","Click a style for colours, a colour for sizes","totprod");
+  return h}
+
+/* Amazon SOR tab */
+function azView(R){
+  if(!AZ){if(!AZ_LOADING&&!AZ_ERR)loadAZ();return AZ_ERR?`<div class="panel"><div class="empty">${esc(AZ_ERR)} <button class="btn" type="button" data-sorreload="1">Try again</button></div></div>`:`<div class="panel"><div class="empty">Loading Amazon SOR…</div></div>`}
+  const covered=[...AZ.cover].sort(),lastDay=covered[covered.length-1];const gaps=[];if(covered.length)for(let d=covered[0];d<lastDay;d=addDays(d,1))if(!AZ.cover.has(d))gaps.push(d);
+  const lu=AZ.uploads[0];
+  let h=`<div class="sorbar"><div class="sorinfo">
+    <div><span class="k">Sales reports</span>${lastDay?`Uploaded up to <b>${fmtDay(lastDay)}</b> · ${covered.length} day${covered.length>1?"s":""}${gaps.length?` · <span class="down">${gaps.length} day${gaps.length>1?"s":""} missing: ${gaps.slice(0,4).map(d=>fmtD(d)).join(", ")}${gaps.length>4?"…":""}</span>`:""}`:"Nothing uploaded yet"}</div>
+    <div><span class="k">Last upload</span>${lu?`${esc(fmtD(lu[2]))}${lu[2]!==lu[3]?" – "+esc(fmtD(lu[3])):""} · uploaded ${esc(fmtD(lu[0].slice(0,10))+", "+lu[0].slice(11))}`:"–"}</div></div>
+    <div class="tools" style="margin-left:auto"><button class="btn primary" type="button" data-azup="1">Upload Amazon sales report</button></div></div>`;
+  if(!AZ.sales.length)return h+`<div class="panel soon"><span class="tag">Step 1</span><h2>Upload Amazon's sales report</h2><p>In Vendor Central, download Sales → ASIN view (Manufacturing, Retail) for one day or a range, and upload the Excel file here as it is. Value is Amazon's Ordered Revenue. A multi-day report is spread evenly over its days; uploading a day again replaces it, so overlapping reports never double count.</p><button class="btn primary" type="button" data-azup="1">Upload Amazon sales report</button></div>`;
+  const rows=azRows(R),prev=azRows(R.prev);const ag=rs=>rs.reduce((a,r)=>({u:a.u+r.q,v:a.v+r.v,sh:a.sh+r.sh,rt:a.rt+r.rt,e:a.e+(r.est?r.v:0)}),{u:0,v:0,sh:0,rt:0,e:0});const a=ag(rows),b=ag(prev);
+  let pc=0,pn=0;for(let d=R.prev.s;d<=R.prev.e;d=addDays(d,1)){pn++;if(AZ.cover.has(d))pc++}
+  const dl=(x,y)=>pc===pn?delta(x,y,R.prev.label):`<span class="muted">${pc?`only ${pc} of ${pn} days`:"none"} of the ${esc(R.prev.label)} uploaded</span>`;
+  h+=`<div class="tiles">
+  <div class="tile"><div class="k" title="Amazon's Ordered Revenue">Ordered revenue</div><div class="v">${lakh(a.v)}</div><div class="d">${dl(a.v,b.v)}</div></div>
+  <div class="tile"><div class="k">Units ordered</div><div class="v">${num(a.u)}</div><div class="d">${dl(a.u,b.u)}</div></div>
+  <div class="tile"><div class="k">Avg selling price</div><div class="v">${a.u?inr(a.v/a.u):"–"}</div><div class="d">${dl(a.u?a.v/a.u:0,b.u?b.v/b.u:0)}</div></div>
+  <div class="tile"><div class="k">Customer returns</div><div class="v">${num(a.rt)}<span style="font-size:18px;color:var(--muted)"> units</span></div><div class="d"><span class="muted">${a.u?(a.rt/a.u*100).toFixed(0):0}% of units ordered · not deducted</span></div></div></div>`;
+  if(!rows.length){h+=`<div class="panel"><div class="empty">No Amazon SOR sales uploaded between ${fmtD(R.s)} and ${fmtD(R.e)}.${lastDay?` The latest uploaded day is ${fmtDay(lastDay)}.`:""}</div></div>`;return h}
+  const days=[];for(let d=R.s===R.e?addDays(R.e,-13):R.s;d<=R.e;d=addDays(d,1))days.push(d);const all=azRows({s:days[0],e:days[days.length-1]});const isU=S.tm==="units";
+  const ex=days.map(d=>all.filter(r=>r.d===d&&!r.est).reduce((s,r)=>s+(isU?r.q:r.v),0)),es=days.map(d=>all.filter(r=>r.d===d&&r.est).reduce((s,r)=>s+(isU?r.q:r.v),0));
+  const fm=isU?v=>num(v):(v,ax)=>ax?lakh(v).replace("₹",""):inr(v);const sh=isU?v=>v>=1e4?(v/1e3).toFixed(1)+"K":num(v):v=>v>=1e5?(v/1e5).toFixed(1)+"L":v>=1e3?(v/1e3).toFixed(1)+"K":String(Math.round(v));
+  const seg=`<div class="right"><div class="seg"><button data-tm="val" aria-pressed="${!isU}" type="button">Value</button><button data-tm="units" aria-pressed="${isU}" type="button">Units</button></div></div>`;
+  h+=panel("aztrend","Daily trend",R.s===R.e?"Last 14 days":"",seg,`<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>One-day report</span><span><i class="sw" style="background:var(--s4)"></i>Spread from a multi-day report</span></div>${stackedBars(days,[ex,es],["var(--s1)","var(--s4)"],fm,["One-day report","Spread from a multi-day report"],sh)}`);
+  // day by day
+  const dr=[];for(let d=R.s;d<=R.e;d=addDays(d,1)){if(d>ASOF_D)break;const rs=rows.filter(r=>r.d===d);const up=AZ.cover.has(d);if(!up&&!rs.length&&d>(lastDay||""))continue;const x=ag(rs);
+    dr.push({key:d,v:{date:d,units:up||rs.length?x.u:null,val:up||rs.length?x.v:null,sh:x.sh,rt:x.rt,asp:x.u?x.v/x.u:null,basis:!up?"Not uploaded":!rs.length?"No sales":AZ.span[d]>1?`Spread evenly from a ${AZ.span[d]}-day report`:"One-day report"}})}
+  T.azday={file:"Amazon_SOR_day_by_day",rows:dr,sort:{k:"date",dir:"desc"},
+    cols:[{k:"date",l:"Date",f:"d",fixed:true},{k:"units",l:"Units ordered",f:"n"},{k:"val",l:"Ordered revenue",f:"r"},{k:"asp",l:"Avg price",f:"r",hide:true},{k:"sh",l:"Units shipped",f:"n"},{k:"rt",l:"Customer returns",f:"n"},{k:"basis",l:"Source",f:"t"}],
+    total:{units:a.u,val:a.v,sh:a.sh,rt:a.rt,asp:a.u?a.v/a.u:null},note:"From Amazon Vendor Central's Sales report (ASIN view). A multi-day report is spread evenly over its days, so those days' figures are averages; the period total is exact. Uploading a day again replaces it."};
+  h+=tablePanel("azday","Day by day","Ordered revenue incl. GST","azday");
+  // products
+  const top={};const nodeIn=(map,key,v)=>map[key]||(map[key]={key,v:{...v},m:{}});
+  for(const r of rows){const i=azItem(r.g);let chain;
+    if(i!=null){const it=ITEMS[i];const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:it[4]});s.tag=it[4];const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:it[4]});
+      chain=[s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4],asin:(AZ.items[r.g]||[])[0]})]}
+    else{const t=azTitle(r.g);const s=nodeIn(top,"U\u0001"+t,{name:t,style:t,cat:"Other"});s.tag="EAN not on an ERP item";chain=[s,nodeIn(s.m,r.g,{name:"EAN "+r.g,style:t,gtin:r.g,cat:"Other",asin:(AZ.items[r.g]||[])[0]})]}
+    for(const n of chain){const v=n.v;v.units=(v.units||0)+r.q;v.val=(v.val||0)+r.v;v.sh=(v.sh||0)+r.sh;v.rt=(v.rt||0)+r.rt}}
+  const fin=map=>Object.values(map).map(n=>{const v=n.v;v.asp=v.units?v.val/v.units:null;v.share=a.v?v.val/a.v*100:0;const k=fin(n.m);if(k.length)n.kids=k;delete n.m;return n});
+  const mc=[{k:"units",l:"Units ordered",f:"n"},{k:"val",l:"Ordered revenue",f:"r"},{k:"asp",l:"Avg price",f:"r"},{k:"sh",l:"Units shipped",f:"n",hide:true},{k:"rt",l:"Customer returns",f:"n"},{k:"share",l:"Share of value",f:"p"}];
+  T.azprod={file:"Amazon_SOR_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},cols:[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS,{k:"asin",l:"ASIN",f:"code",hide:true},...mc],
+    xcols:[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"asin",l:"ASIN",f:"t"},{k:"cat",l:"Category",f:"t"},...mc.filter(c=>c.k!=="share")],
+    total:{units:a.u,val:a.v,sh:a.sh,rt:a.rt,asp:a.u?a.v/a.u:null,share:100},note:"Linked to our items by the EAN (GTIN) in Amazon's report. Anything whose EAN isn't on an ERP item shows under Amazon's product title."};
+  h+=tablePanel("azprod","Products","Click a style for colours, a colour for sizes","azprod");
+  return h}
+
+/* Amazon upload */
+async function readAzFile(file){let g;
+  if(/\.xlsx?$/i.test(file.name)){await loadXlsx();const wb=XLSX.read(await file.arrayBuffer());g=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:""})}
+  else g=parseCSV((await file.text()).replace(/^﻿/,""));
+  const meta=g.slice(0,3).flat().map(x=>String(x)).join(" ");
+  const dm=meta.match(/Viewing Range=\[(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s*-\s*(\d{1,2})\/(\d{1,2})\/(\d{2,4})\]/i);
+  if(!dm)throw new Error("Couldn't find the \"Viewing Range\" at the top of the file. Upload Amazon's Sales report exactly as downloaded from Vendor Central.");
+  const iso=(d,m,y)=>`${y.length===2?"20"+y:y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`;const from=iso(dm[1],dm[2],dm[3]),to=iso(dm[4],dm[5],dm[6]);
+  if(!(from<=to))throw new Error("The Viewing Range in the file doesn't make sense ("+dm[0]+").");
+  if(to>AZ.today)throw new Error(`This report runs to ${fmtD(to)}, after today.`);
+  const um=meta.match(/Report Updated=\[(\d{1,2})\/(\d{1,2})\/(\d{2,4})\]/i);const updated=um?iso(um[1],um[2],um[3]):"";
+  const hi=g.slice(0,8).findIndex(r=>r.some(x=>String(x).trim()==="ASIN")&&r.some(x=>String(x).trim()==="EAN"));
+  if(hi<0)throw new Error("This file has no ASIN and EAN columns. Use the Sales report's ASIN view.");
+  const hd=g[hi].map(x=>String(x).trim().toLowerCase());const ix=n=>hd.indexOf(n);
+  const iE=ix("ean"),iA=ix("asin"),iT=ix("product title"),iR=ix("ordered revenue"),iU=ix("ordered units"),iS=ix("shipped units"),iX=ix("customer returns");
+  if(iR<0||iU<0)throw new Error("This report needs the Ordered Revenue and Ordered Units columns.");
+  const n=v=>{if(typeof v==="number")return v;const x=parseFloat(String(v).replace(/[₹,\s]/g,""));return isFinite(x)?x:0};
+  const rows=[];let noEan=0;
+  for(const r of g.slice(hi+1)){let e=r[iE];if(typeof e==="number")e=String(Math.round(e));e=String(e??"").trim().replace(/\.0+$/,"");if(!e&&!r[iA])continue;
+    if(/e\+/i.test(e)||!/^\d{7,14}$/.test(e)){noEan++;continue}
+    rows.push([e,String(r[iA]||""),String(iT<0?"":r[iT]||""),n(r[iR]),n(r[iU]),iS<0?0:n(r[iS]),iX<0?0:n(r[iX])])}
+  if(!rows.length)throw new Error("No rows with an EAN in this file.");
+  const span=daysBetween(from,to);
+  return{file:file.name,from,to,updated,span,rows,noEan,units:rows.reduce((s,r)=>s+r[4],0),rev:rows.reduce((s,r)=>s+r[3],0)}}
+function azUploadModal(){const u=S.azUpl;const ds=[];for(let d=u.from;d<=u.to;d=addDays(d,1))ds.push(d);
+  const dayU={};for(const r of AZ.sales)dayU[r[0]]=(dayU[r[0]]||0)+r[2];
+  const partial=u.updated&&u.updated<=u.to;
+  const tr=ds.map(d=>{const old=AZ.cover.has(d);return `<tr><td class="l">${fmtDay(d)}</td><td>${num(u.units/u.span)}</td><td>${inr(u.rev/u.span)}</td><td class="l">${old?`Replaces the earlier upload (${num(dayU[d]||0)} units${AZ.span[d]>1?`, spread from a ${AZ.span[d]}-day report`:""})`:"New day"}</td></tr>`}).join("");
+  return `<div class="modal-bg"></div><div class="modal upm" role="dialog" aria-modal="true" aria-labelledby="azT"><h2 id="azT">Check before uploading</h2>
+    <p class="muted" style="margin:4px 0 12px;font-size:13px">${esc(u.file)}<br>Covers <b style="color:var(--ink)">${fmtD(u.from,{day:"numeric",month:"short",year:"numeric"})}${u.from!==u.to?" – "+fmtD(u.to,{day:"numeric",month:"short",year:"numeric"}):""}</b> (${u.span} day${u.span>1?"s":""}) · ${num(u.units)} units ordered · ${inr(u.rev)} ordered revenue · ${u.rows.length} ASINs</p>
+    ${u.span>1?`<p class="muted" style="margin:0 0 10px;font-size:13px">Amazon gives one total for the whole range, so it's spread evenly: each day gets 1/${u.span} of every ASIN's units and revenue, marked as spread. A one-day report uploaded later replaces that day.</p>`:""}
+    ${partial?`<p class="err" style="margin:0 0 10px;font-size:13px">⚠ Amazon updated this report on ${fmtD(u.updated)}, before ${fmtD(u.to)} was over, so the last day is probably incomplete. Upload it again later to complete it.</p>`:""}
+    ${u.noEan?`<p class="muted" style="margin:0 0 10px;font-size:13px">${u.noEan} row${u.noEan>1?"s":""} without a usable EAN left out.</p>`:""}
+    <div class="tw" style="max-height:40vh"><table><thead><tr><th class="l">Sale date</th><th>Units${u.span>1?" (avg)":""}</th><th>Revenue${u.span>1?" (avg)":""}</th><th class="l">What happens</th></tr></thead><tbody>${tr}</tbody></table></div>
+    <p class="note">Uploading replaces every day in this range, so overlapping reports never double count: days outside it keep what was uploaded before.</p>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" type="button" data-azcancel="1">Cancel</button><button class="btn primary" type="button" data-azgo="1" ${S.azBusy?"disabled":""}>${S.azBusy?"Uploading…":"Upload "+ds.length+" day"+(ds.length>1?"s":"")}</button></div></div>`}
+async function sendAz(){const u=S.azUpl;if(!u||S.azBusy)return;S.azBusy=true;render();
+  try{const r=await fetch("/api/amazon?op=upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:u.file,from:u.from,to:u.to,updated:u.updated,rows:u.rows})});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Upload failed");
+    S.azUpl=null;S.azBusy=false;toast(`Saved ${num(j.units)} units for ${fmtD(j.from)}${j.from!==j.to?" – "+fmtD(j.to):""}${j.replaced.length?` (replaced ${j.replaced.length} day${j.replaced.length>1?"s":""})`:""}`);AZ_ERR="";await loadAZ()}
+  catch(e){S.azBusy=false;render();toast(e.message)}}
+document.addEventListener("change",async e=>{if(e.target.id==="azFile"){const f=e.target.files[0];e.target.value="";if(!f)return;try{if(!AZ)await loadAZ();S.azUpl=await readAzFile(f);render()}catch(err){alert(err.message)}}});
+document.addEventListener("click",e=>{const el=e.target.closest("[data-azup],[data-azgo],[data-azcancel]");if(!el)return;const d=el.dataset;
+  if(d.azup){$("#azFile").click();return}if(d.azgo){sendAz();return}if(d.azcancel){S.azUpl=null;render()}});
 
 /* ---------- events (delegated) ---------- */
 document.addEventListener("click",e=>{
@@ -906,13 +1035,13 @@ document.addEventListener("click",e=>{
   if(d.sk){const cur=S.sort[d.t]||T[d.t].sort||{};const c=T[d.t].cols.find(x=>x.k===d.sk);S.sort[d.t]={k:d.sk,dir:cur.k===d.sk?(cur.dir==="asc"?"desc":"asc"):(c.f==="t"||c.f==="code"?"asc":"desc")};refreshTable(d.t);return}
   if(d.exp){el.closest("details").open=false;doExport(d.t,d.exp)}
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(S.catUp&&!S.catBusy){S.catUp=null;render()}else if(S.upl&&!S.uplBusy){S.upl=null;render()}else if(S.priceOpen){S.priceOpen=false;render()}else if(S.custOpen){S.custOpen=false;render()}else if(S.cOpen){S.cOpen=false;periodUI()}}if(e.key==="Enter"&&e.target.id==="newCust"){e.preventDefault();addCustomer()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(S.azUpl&&!S.azBusy){S.azUpl=null;render()}else if(S.catUp&&!S.catBusy){S.catUp=null;render()}else if(S.upl&&!S.uplBusy){S.upl=null;render()}else if(S.priceOpen){S.priceOpen=false;render()}else if(S.custOpen){S.custOpen=false;render()}else if(S.cOpen){S.cOpen=false;periodUI()}}if(e.key==="Enter"&&e.target.id==="newCust"){e.preventDefault();addCustomer()}});
 document.addEventListener("input",e=>{if(e.target.id==="newCust"){const er=$("#custErr");if(er)er.hidden=true}});
 document.addEventListener("change",e=>{const el=e.target;if(el.dataset&&el.dataset.col){const id=el.dataset.t;(S.cols[id]||(S.cols[id]={}))[el.dataset.col]=!el.checked;refreshTable(id);save()}});
 document.addEventListener("click",e=>{document.querySelectorAll("details.picker[open]").forEach(dt=>{if(!dt.contains(e.target))dt.open=false})},true);
 document.querySelectorAll("#period .chip").forEach(c=>c.onclick=()=>{S.p=c.dataset.p;S.cOpen=S.p==="custom";if(S.p==="custom"&&!S.from){S.from=addDays(ASOF_D,-13);S.to=ASOF_D;$("#dFrom").value=S.from;$("#dTo").value=S.to}render()});
 ["#dFrom","#dTo"].forEach(id=>$(id).addEventListener("change",()=>{const f=$("#dFrom").value,t=$("#dTo").value;if(f&&t&&f<=t){S.from=f;S.to=t;render()}}));
-$("#refresh").onclick=()=>{load(true);if(M)loadM()};
+$("#refresh").onclick=()=>{load(true);if(M)loadM();if(AZ)loadAZ()};
 const effTheme=()=>document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
 function themeBtn(){const d=effTheme()==="dark";const b=$("#theme");b.textContent=d?"☀ Light":"☾ Dark";b.setAttribute("aria-label",d?"Switch to light theme":"Switch to dark theme")}
 try{const t=localStorage.getItem("mpsales2-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}

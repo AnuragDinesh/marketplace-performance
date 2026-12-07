@@ -8,6 +8,7 @@ Static dashboard (`index.html`, `login.html`) plus three Python functions:
 | `api/login.py` | Checks the password and sets a 30-day sign-in cookie. `?logout=1` signs out. |
 | `api/customers.py` | The shared customer list for each POs tab, stored in Postgres (Neon). |
 | `api/myntra.py` | Myntra SOR: sales-report uploads, the Myntra catalogue (Myntra SKU code â†’ GTIN â†’ ERP item), and the nightly 9 pm Myntra price check (Vercel cron). Prices are stored only when they change. |
+| `api/amazon.py` | Amazon SOR: uploads of Vendor Central's Sales report (ASIN view). Each upload replaces the days it covers; a multi-day report is spread evenly over its days. |
 | `middleware.js` | Locks every page and API behind the sign-in. |
 
 ## Environment variables (Vercel â†’ Project â†’ Settings â†’ Environment Variables)

@@ -15,6 +15,9 @@
     },
     "api/myntra.py": {
       "maxDuration": 60
+    },
+    "api/amazon.py": {
+      "maxDuration": 30
     }
   },
   "headers": [
