@@ -193,13 +193,15 @@ rect.hb{fill:transparent}rect.hb:hover{fill:var(--soft)}
 .sorinfo b{color:var(--ink);font-weight:600}
 .modal.upm{width:min(720px,calc(100vw - 32px))}.modal.upm td{white-space:normal}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.tsearch{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:4px 10px;font:inherit;font-size:13px;min-width:240px}
+.tsearch:focus{outline:2px solid var(--sel);outline-offset:-1px}
 .modal.wide{width:min(1100px,calc(100vw - 32px));top:6vh;max-height:88vh}
 select.btn{font:inherit;font-size:13px;color:var(--ink)}
 #toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
 </style>
 <div id="toast" role="status"></div>
 <script>
-const S={tab:"overview",sub:{},p:"mtd",from:null,to:null,cat:"All",tm:"val",pv:"total",incC:true,collapsed:{},cust:{0:["Myntra Jabong"],1:["Flipkart India"],2:["Cocoblu"],4:["Reliance Retail","Block Pool"]},hm:"units",pm:"units",cols:{},sort:{},open:{}};
+const S={q:{},f:{},tab:"overview",sub:{},p:"mtd",from:null,to:null,cat:"All",tm:"val",pv:"total",incC:true,collapsed:{},cust:{0:["Myntra Jabong"],1:["Flipkart India"],2:["Cocoblu"],4:["Reliance Retail","Block Pool"]},hm:"units",pm:"units",cols:{},sort:{},open:{}};
 const COLORS=["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5)"];
 const CATS=["Footwear","Apparel","Accessories"];
 let D,CH,ITEMS,ASOF,ASOF_D,ASOF_H;
@@ -253,25 +255,39 @@ function cellFmt(c,v,row){
 function sortNodes(nodes,id){const st=S.sort[id]||T[id].sort;if(!st)return nodes;const c=T[id].cols.find(x=>x.k===st.k);if(!c)return nodes;
   const num_=!!c.sk||["n","r","p","n1","sd"].includes(c.f);const kk=c.sk||st.k;
   return [...nodes].sort((a,b)=>{const x=a.v[kk],y=b.v[kk];let r=num_?(x||0)-(y||0):String(x??"").localeCompare(String(y??""),undefined,{numeric:true});return st.dir==="asc"?r:-r})}
+/* search + filter for product (tree) tables: a row stays when it, or anything under it, matches; matches open their parents */
+const QK=["name","style","colour","size","sku","gtin","msku","sid","asin"];
+function viewRows(id){const t=T[id];const q=(S.q[id]||"").trim().toLowerCase();const f=t.filters&&S.f[id]?t.filters.find(x=>x.k===S.f[id]):null;const fn=f&&f.fn;
+  if(!t.tree||(!q&&!fn))return{rows:t.rows,auto:null,on:false};const terms=q.split(/\s+/).filter(Boolean);const auto=new Set();
+  const hit=n=>{const s=QK.map(k=>n.v[k]).filter(x=>x!=null&&x!=="").join(" ").toLowerCase();return terms.every(w=>s.includes(w))};
+  const go=(nodes,path,inh)=>{const out=[];for(const n of nodes){if(fn&&!fn(n.v))continue;const key=path+"/"+n.key;const self=inh||!terms.length||hit(n);
+    const kids=n.kids?go(n.kids,key,self):null;if(self||(kids&&kids.length)){if(!self)auto.add(key);out.push(!n.kids?n:kids.length===n.kids.length?{...n,kids}:{...n,kids,v:partV(id,n.v,kids)})}}return out};
+  return{rows:go(t.rows,"",false),auto,on:true}}
+// a parent whose children were partly filtered out shows the sum of the children still shown
+function partV(id,v,kids){const o={...v};for(const c of T[id].cols){if((c.f==="n"||c.f==="r"||c.f==="p")&&c.k!=="name"&&!/asp|disc|now/.test(c.k))o[c.k]=kids.reduce((a,n)=>a+(n.v[c.k]||0),0)}
+  if("asp" in o)o.asp=o.units?o.val/o.units:null;if("disc" in o)o.disc=null;if("orders" in o)o.orders=null;return o}
+function viewTotal(id,rows){const t=T[id];const o={};for(const c of t.cols){if((c.f==="n"||c.f==="r")&&!/asp|disc|now|share/.test(c.k))o[c.k]=rows.reduce((a,n)=>a+(n.v[c.k]||0),0)}return o}
 function tableHTML(id){
-  const t=T[id];const cols=t.cols.filter(c=>!isHidden(id,c));const st=S.sort[id]||t.sort||{};const open=S.open[id]||(S.open[id]=new Set());
+  const t=T[id];const vr=viewRows(id);const cols=t.cols.filter(c=>!isHidden(id,c));const st=S.sort[id]||t.sort||{};const open=S.open[id]||(S.open[id]=new Set());
   let h=`<table><thead><tr>${cols.map(c=>`<th data-sk="${c.k}" data-t="${id}" class="${c.left||c.f==="t"||c.f==="code"?"l":""}" aria-sort="${st.k===c.k?(st.dir==="asc"?"ascending":"descending"):"none"}">${esc(c.l)}${st.k===c.k?`<span class="ar">${st.dir==="asc"?"▲":"▼"}</span>`:""}</th>`).join("")}</tr></thead><tbody>`;
-  const walk=(nodes,lvl,path)=>{for(const n of sortNodes(nodes,id)){const key=path+"/"+n.key;const has=n.kids&&n.kids.length;const isOpen=open.has(key);
+  const walk=(nodes,lvl,path)=>{for(const n of sortNodes(nodes,id)){const key=path+"/"+n.key;const has=n.kids&&n.kids.length;const isOpen=open.has(key)||!!(vr.auto&&vr.auto.has(key));
     h+=`<tr class="${t.tree?"l"+(lvl+1):""}">`+cols.map((c,i)=>{if(i===0&&t.tree){return `<td class="l">${has?`<button class="tg" type="button" data-tg="${esc(key)}" data-t="${id}" aria-expanded="${isOpen}" aria-label="${isOpen?"Collapse":"Expand"}">${isOpen?"▾":"▸"}</button>`:`<span style="display:inline-block;width:18px"></span>`}${esc(n.v[c.k])}${lvl===0&&n.tag?` <span class="muted" style="font-size:11.5px">${esc(n.tag)}</span>`:""}</td>`}return cellFmt(c,n.v[c.k],n)}).join("")+`</tr>`;
     if(has&&isOpen)walk(n.kids,lvl+1,key)}};
-  walk(t.rows,0,"");
+  walk(vr.rows,0,"");
   h+=`</tbody>`;
-  if(t.total)h+=`<tfoot><tr class="tot">${cols.map((c,i)=>i===0?`<td class="l">Total</td>`:cellFmt(c,t.total[c.k])).join("")}</tr></tfoot>`;
-  if(!t.rows.length)h+=`<tbody><tr><td colspan="${cols.length}" class="empty">Nothing in this period.</td></tr></tbody>`;
+  const tot=vr.on?viewTotal(id,vr.rows):t.total;
+  if(t.total)h+=`<tfoot><tr class="tot">${cols.map((c,i)=>i===0?`<td class="l">${vr.on?"Total shown":"Total"}</td>`:cellFmt(c,tot[c.k])).join("")}</tr></tfoot>`;
+  if(!vr.rows.length)h+=`<tbody><tr><td colspan="${cols.length}" class="empty">${vr.on&&t.rows.length?"No products match the search or filter.":"Nothing in this period."}</td></tr></tbody>`;
   return h+`</table>`;
 }
 function tableTools(id){const t=T[id];const pick=t.cols.filter(c=>!c.fixed);
-  return `<div class="tools">${t.extraTools||""}<details class="picker"><summary>Columns</summary><div class="menu"><div class="mh">Show columns</div>${pick.map(c=>`<label><input type="checkbox" data-col="${c.k}" data-t="${id}" ${isHidden(id,c)?"":"checked"}>${esc(c.l)}</label>`).join("")}</div></details>
+  const sf=t.tree?`<input type="search" class="tsearch" data-q="${id}" value="${esc(S.q[id]||"")}" placeholder="Search style, colour, size, SKU or GTIN" aria-label="Search products">${t.filters?`<select class="btn tfilter" data-f="${id}" aria-label="Filter products">${t.filters.map(f=>`<option value="${f.k}" ${(S.f[id]||"all")===f.k?"selected":""}>${esc(f.l)}</option>`).join("")}</select>`:""}`:"";
+  return `<div class="tools">${sf}${t.extraTools||""}<details class="picker"><summary>Columns</summary><div class="menu"><div class="mh">Show columns</div>${pick.map(c=>`<label><input type="checkbox" data-col="${c.k}" data-t="${id}" ${isHidden(id,c)?"":"checked"}>${esc(c.l)}</label>`).join("")}</div></details>
   <details class="picker"><summary>Export</summary><div class="menu"><button type="button" data-exp="xlsx" data-t="${id}">Excel (.xlsx)</button><button type="button" data-exp="csv" data-t="${id}">CSV</button><button type="button" data-exp="copy" data-t="${id}">Copy, to paste into Excel</button><div class="mn">Exports every row${t.tree?" at SKU level":""} and every column, including SKU code and GTIN.</div></div></details></div>`}
 function refreshTable(id){const el=$("#tb-"+id);if(el)el.innerHTML=tableHTML(id)}
 /* export */
 function exportRows(id){const t=T[id];const cols=t.xcols||t.cols;const out=[cols.map(c=>c.l)];
-  const leaves=[];const walk=(ns)=>{for(const n of sortNodes(ns,id)){if(t.tree&&n.kids&&n.kids.length)walk(n.kids);else leaves.push(n)}};walk(t.rows);
+  const leaves=[];const walk=(ns)=>{for(const n of sortNodes(ns,id)){if(t.tree&&n.kids&&n.kids.length)walk(n.kids);else leaves.push(n)}};walk(viewRows(id).rows);
   for(const n of leaves)out.push(cols.map(c=>{const v=n.v[c.k];if(v==null)return "";if(c.f==="r")return Math.round(v*100)/100;if(c.f==="p")return Math.round(v*10)/10;return v}));
   if(t.total&&!t.tree)out.push(cols.map((c,i)=>i===0?"Total":(t.total[c.k]??"")));
   return out}
@@ -720,8 +736,8 @@ function buildSorProducts(id,rows,R){
   for(const r of rows){const l=link(r.sku);let chain;
     if(l.i!=null){const it=ITEMS[l.i];const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:myCat(r.s)});s.tag=myCat(r.s);
       const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:myCat(r.s)});const z=nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:myCat(r.s),linked:"Yes"});chain=[s,c,z]}
-    else{unl+=r.q;const s=nodeIn(top,"U\u0001"+r.s,{name:myName(r.s),style:myName(r.s),colour:myCol(r.s),cat:myCat(r.s)});s.tag="not linked to an ERP item";
-      const sz=mySize(r.s,r.sku);const z=nodeIn(s.m,r.sku,{name:(r.sku||"(no SKU code)")+(sz?" · size "+sz:""),style:myName(r.s),colour:myCol(r.s),size:sz,cat:myCat(r.s),linked:"No: "+l.why});chain=[s,z]}
+    else{unl+=r.q;const s=nodeIn(top,"U\u0001"+r.s,{name:myName(r.s),style:myName(r.s),colour:myCol(r.s),cat:myCat(r.s),unl:1});s.tag="not linked to an ERP item";
+      const sz=mySize(r.s,r.sku);const z=nodeIn(s.m,r.sku,{name:(r.sku||"(no SKU code)")+(sz?" · size "+sz:""),style:myName(r.s),colour:myCol(r.s),size:sz,cat:myCat(r.s),linked:"No: "+l.why,unl:1});chain=[s,z]}
     for(const n of chain){const v=n.v;n.sids.add(r.s);if(r.sku)n.mskus.add(r.sku);v.units=(v.units||0)+r.q;v.val=(v.val||0)+r.v;v.mrp=(v.mrp||0)+r.mrp;if(!r.none)v.pm=(v.pm||0)+r.mrp;if(daily){const dk="d"+r.d;v[dk]=(v[dk]||0)+(mk==="val"?r.v:r.q)}}}
   const tot=sorAgg(rows);
   const fin=map=>Object.values(map).map(n=>{const v=n.v;v.sid=[...n.sids].join(", ");v.msku=[...n.mskus].join(", ");v.asp=v.units&&v.val?v.val/v.units:null;v.disc=v.pm?(1-v.val/v.pm)*100:null;v.share=tot.val?v.val/tot.val*100:0;
@@ -735,7 +751,7 @@ function buildSorProducts(id,rows,R){
     total={};ds.forEach(d=>total["d"+d]=rows.filter(r=>r.d===d).reduce((s,r)=>s+(mk==="val"?r.v:r.q),0));total[mk==="val"?"val":"units"]=mk==="val"?tot.val:tot.units}
   else{cols=[...base,{k:"units",l:"Units",f:"n"},{k:"val",l:"Value",f:"r"},{k:"asp",l:"Avg price",f:"r"},{k:"disc",l:"Discount off MRP",f:"p"},{k:"mrp",l:"MRP value",f:"r",hide:true},{k:"share",l:"Share of value",f:"p"}];
     total={units:tot.units,val:tot.val,asp:tot.asp,disc:tot.disc,mrp:tot.mrp,share:100}}
-  T[id]={file:"Myntra_SOR_products"+(daily?"_by_day":""),tree:true,rows:tree,cols,total,sort:{k:daily?(mk==="val"?"val":"units"):"val",dir:"desc"},xcols:[...xb,...cols.slice(base.length)],
+  T[id]={file:"Myntra_SOR_products"+(daily?"_by_day":""),tree:true,rows:tree,cols,total,filters:[{k:"all",l:"All products"},{k:"lnk",l:"Linked to an ERP item",fn:v=>!v.unl},{k:"unl",l:"Not linked to an ERP item",fn:v=>!!v.unl}],sort:{k:daily?(mk==="val"?"val":"units"):"val",dir:"desc"},xcols:[...xb,...cols.slice(base.length)],
     note:`Value = units × Myntra's selling price on each sale date, incl. GST. Myntra SKUs are linked to our items through the catalogue (Myntra SKU code → GTIN → ERP item).${unl?` ${num(unl)} units (${(unl/(tot.units||1)*100).toFixed(0)}%) aren't linked yet and show under their Myntra name: use Catalogue → Download missing SKUs.`:""}`};
   T[id].extraTools=`<div class="seg"><button data-pv="total" aria-pressed="${!daily}" type="button">Period total</button><button data-pv="daily" aria-pressed="${daily}" type="button">Day by day</button></div>${daily?`<div class="seg"><button data-pm="units" aria-pressed="${mk==="units"}" type="button">Units</button><button data-pm="val" aria-pressed="${mk==="val"}" type="button">Value</button></div>`:""}`}
 
@@ -907,7 +923,7 @@ function comboView(R,ch,withDrop){
     return [s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4]})]};
   if(withDrop)for(const r of A.d.rows)addTo(itemChain(ITEMS[r[3]]),"d",r[4],r[5]);
   srcs.forEach((s,k)=>{for(const r of A.s[k].rows){if(r.i!=null)addTo(itemChain(ITEMS[r.i]),"s"+k,r.q,r.v);
-    else{const st=nodeIn(top,"U\u0001"+r.us,{name:r.un,style:r.un,colour:r.uc,cat:r.cat});st.tag=r.tag;addTo([st,nodeIn(st.m,r.ukid,{name:r.ukid+(r.usz?" · size "+r.usz:""),style:r.un,colour:r.uc,size:r.usz,cat:r.cat})],"s"+k,r.q,r.v)}}});
+    else{const st=nodeIn(top,"U\u0001"+r.us,{name:r.un,style:r.un,colour:r.uc,cat:r.cat,unl:1});st.tag=r.tag;addTo([st,nodeIn(st.m,r.ukid,{name:r.ukid+(r.usz?" · size "+r.usz:""),style:r.un,colour:r.uc,size:r.usz,cat:r.cat,msku:r.ukid,unl:1})],"s"+k,r.q,r.v)}}});
   const fin=map=>Object.values(map).map(n=>{n.v.share=tv?(n.v.val||0)/tv*100:0;const kk=fin(n.m);if(kk.length)n.kids=kk;delete n.m;return n});
   const pc=[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS];const px=[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"cat",l:"Category",f:"t"}];
   const mc=[];const pt={units:tu,val:tv,share:100};
@@ -918,6 +934,7 @@ function comboView(R,ch,withDrop){
   srcs.forEach((s,k)=>{mc.push({k:"s"+k+"v",l:s.name+" value",f:"r",hide:true});pt["s"+k+"v"]=A.s[k].v});
   mc.push({k:"val",l:"Total value",f:"r"},{k:"share",l:"Share of value",f:"p"});
   T.totprod={file:fileTag+"_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},cols:[...pc,...mc],xcols:[...px,...mc.filter(c=>c.k!=="share")],total:pt,
+    filters:[{k:"all",l:"All products"},...(withDrop?[{k:"drop",l:"Sold on dropship",fn:v=>(v.du||0)>0}]:[]),...srcs.map((s,k)=>({k:"s"+k,l:"Sold on "+s.name,fn:v=>(v["s"+k+"u"]||0)>0})),...(withDrop?[{k:"both",l:"Sold on dropship and SOR",fn:v=>(v.du||0)>0&&srcs.some((s,k)=>(v["s"+k+"u"]||0)>0)}]:[]),{k:"unl",l:"Not linked to an ERP item",fn:v=>!!v.unl}],
     note:"SOR units are matched to our items by GTIN (Myntra through the Myntra catalogue, Amazon through the EAN in its report). Anything not linked shows under the marketplace's own name."};
   h+=tablePanel("totprod","Products","Click a style for colours, a colour for sizes","totprod");
   return h}
@@ -958,13 +975,14 @@ function azView(R){
   for(const r of rows){const i=azItem(r.g);let chain;
     if(i!=null){const it=ITEMS[i];const s=nodeIn(top,"E\u0001"+it[1],{name:it[1],style:it[1],cat:it[4]});s.tag=it[4];const c=nodeIn(s.m,it[2],{name:it[2],style:it[1],colour:it[2],cat:it[4]});
       chain=[s,c,nodeIn(c.m,it[0],{name:"Size "+it[3],style:it[1],colour:it[2],size:it[3],sku:it[0],gtin:it[5],cat:it[4],asin:(AZ.items[r.g]||[])[0]})]}
-    else{const t=azTitle(r.g);const s=nodeIn(top,"U\u0001"+t,{name:t,style:t,cat:"Other"});s.tag="EAN not on an ERP item";chain=[s,nodeIn(s.m,r.g,{name:"EAN "+r.g,style:t,gtin:r.g,cat:"Other",asin:(AZ.items[r.g]||[])[0]})]}
+    else{const t=azTitle(r.g);const s=nodeIn(top,"U\u0001"+t,{name:t,style:t,cat:"Other",unl:1});s.tag="EAN not on an ERP item";chain=[s,nodeIn(s.m,r.g,{name:"EAN "+r.g,style:t,gtin:r.g,cat:"Other",asin:(AZ.items[r.g]||[])[0],unl:1})]}
     for(const n of chain){const v=n.v;v.units=(v.units||0)+r.q;v.val=(v.val||0)+r.v;v.sh=(v.sh||0)+r.sh;v.rt=(v.rt||0)+r.rt}}
   const fin=map=>Object.values(map).map(n=>{const v=n.v;v.asp=v.units?v.val/v.units:null;v.share=a.v?v.val/a.v*100:0;const k=fin(n.m);if(k.length)n.kids=k;delete n.m;return n});
   const mc=[{k:"units",l:"Units ordered",f:"n"},{k:"val",l:"Ordered revenue",f:"r"},{k:"asp",l:"Avg price",f:"r"},{k:"sh",l:"Units shipped",f:"n",hide:true},{k:"rt",l:"Customer returns",f:"n"},{k:"share",l:"Share of value",f:"p"}];
   T.azprod={file:"Amazon_SOR_products",tree:true,rows:fin(top),sort:{k:"val",dir:"desc"},cols:[{k:"name",l:"Style / colour / size",f:"t",fixed:true},{k:"cat",l:"Category",f:"t",hide:true},...SKUCOLS,{k:"asin",l:"ASIN",f:"code",hide:true},...mc],
     xcols:[{k:"style",l:"Style",f:"t"},{k:"colour",l:"Colour",f:"t"},{k:"size",l:"Size",f:"t"},{k:"sku",l:"SKU code",f:"t"},{k:"gtin",l:"GTIN",f:"t"},{k:"asin",l:"ASIN",f:"t"},{k:"cat",l:"Category",f:"t"},...mc.filter(c=>c.k!=="share")],
-    total:{units:a.u,val:a.v,sh:a.sh,rt:a.rt,asp:a.u?a.v/a.u:null,share:100},note:"Linked to our items by the EAN (GTIN) in Amazon's report. Anything whose EAN isn't on an ERP item shows under Amazon's product title."};
+    total:{units:a.u,val:a.v,sh:a.sh,rt:a.rt,asp:a.u?a.v/a.u:null,share:100},filters:[{k:"all",l:"All products"},{k:"lnk",l:"Linked to an ERP item",fn:v=>!v.unl},{k:"unl",l:"Not linked to an ERP item",fn:v=>!!v.unl},{k:"ret",l:"Has customer returns",fn:v=>(v.rt||0)>0}],
+    note:"Linked to our items by the EAN (GTIN) in Amazon's report. Anything whose EAN isn't on an ERP item shows under Amazon's product title."};
   h+=tablePanel("azprod","Products","Click a style for colours, a colour for sizes","azprod");
   return h}
 
@@ -1036,7 +1054,9 @@ document.addEventListener("click",e=>{
   if(d.exp){el.closest("details").open=false;doExport(d.t,d.exp)}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(S.azUpl&&!S.azBusy){S.azUpl=null;render()}else if(S.catUp&&!S.catBusy){S.catUp=null;render()}else if(S.upl&&!S.uplBusy){S.upl=null;render()}else if(S.priceOpen){S.priceOpen=false;render()}else if(S.custOpen){S.custOpen=false;render()}else if(S.cOpen){S.cOpen=false;periodUI()}}if(e.key==="Enter"&&e.target.id==="newCust"){e.preventDefault();addCustomer()}});
-document.addEventListener("input",e=>{if(e.target.id==="newCust"){const er=$("#custErr");if(er)er.hidden=true}});
+document.addEventListener("input",e=>{if(e.target.id==="newCust"){const er=$("#custErr");if(er)er.hidden=true}
+  const q=e.target.dataset&&e.target.dataset.q;if(q){S.q[q]=e.target.value;refreshTable(q)}});
+document.addEventListener("change",e=>{const f=e.target.dataset&&e.target.dataset.f;if(f){S.f[f]=e.target.value;refreshTable(f)}});
 document.addEventListener("change",e=>{const el=e.target;if(el.dataset&&el.dataset.col){const id=el.dataset.t;(S.cols[id]||(S.cols[id]={}))[el.dataset.col]=!el.checked;refreshTable(id);save()}});
 document.addEventListener("click",e=>{document.querySelectorAll("details.picker[open]").forEach(dt=>{if(!dt.contains(e.target))dt.open=false})},true);
 document.querySelectorAll("#period .chip").forEach(c=>c.onclick=()=>{S.p=c.dataset.p;S.cOpen=S.p==="custom";if(S.p==="custom"&&!S.from){S.from=addDays(ASOF_D,-13);S.to=ASOF_D;$("#dFrom").value=S.from;$("#dTo").value=S.to}render()});
