@@ -14,18 +14,18 @@
   --bg:#f3f5f8; --surface:#ffffff; --ink:#0f1521; --muted:#5b6475; --faint:#8a93a3; --line:#e1e5ec; --soft:#eef1f6;
   --sel:#0f1521; --sel-ink:#ffffff;
   --good:#11804a; --bad:#c2372f; --warn:#a86200;
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#8a93a3;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#8a93a3; --s6:#d6336c;
   --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
   --body:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0e1117; --surface:#161a22; --ink:#eef1f6; --muted:#a7afbd; --faint:#7b8494; --line:#272d38; --soft:#1d222c;
   --sel:#eef1f6; --sel-ink:#0e1117; --good:#3fbf7f; --bad:#ef6b62; --warn:#e0a030;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#7b8494; color-scheme:dark}}
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#7b8494; --s6:#e0567f; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0e1117; --surface:#161a22; --ink:#eef1f6; --muted:#a7afbd; --faint:#7b8494; --line:#272d38; --soft:#1d222c;
   --sel:#eef1f6; --sel-ink:#0e1117; --good:#3fbf7f; --bad:#ef6b62; --warn:#e0a030;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#7b8494; color-scheme:dark}
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#7b8494; --s6:#e0567f; color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.45}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
@@ -201,8 +201,8 @@ select.btn{font:inherit;font-size:13px;color:var(--ink)}
 </style>
 <div id="toast" role="status"></div>
 <script>
-const S={q:{},f:{},tab:"overview",sub:{},p:"mtd",from:null,to:null,cat:"All",tm:"val",pv:"total",incC:true,collapsed:{},cust:{0:["Myntra Jabong"],1:["Flipkart India"],2:["Cocoblu"],4:["Reliance Retail","Block Pool"]},hm:"units",pm:"units",cols:{},sort:{},open:{}};
-const COLORS=["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5)"];
+const S={q:{},f:{},tab:"overview",sub:{},p:"mtd",from:null,to:null,cat:"All",tm:"val",pv:"total",incC:true,collapsed:{},cust:{0:["Myntra Jabong"],1:["Flipkart India"],2:["Cocoblu"],9:["Reliance Retail","Block Pool"]},hm:"units",pm:"units",cols:{},sort:{},open:{}};
+const COLORS=["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s6)"];
 const CATS=["Footwear","Apparel","Accessories"];
 let D,CH,ITEMS,ASOF,ASOF_D,ASOF_H;
 const T={};
@@ -379,7 +379,8 @@ function buildDayTable(id,R,ch){
 }
 
 /* ---------- views ---------- */
-const OTHER=4,OTHER_NAME="Other B2B";
+// Other B2B is tab 9 here (channel positions 0-4 are the marketplaces); the shared customer list still stores it as 4
+const OTHER=9,OTHER_NAME="Other B2B";COLORS[OTHER]="var(--s5)";
 const chName=ch=>ch==null?"All marketplaces":ch===OTHER?OTHER_NAME:CH[ch];
 const chFile=ch=>ch==null?"All":ch===OTHER?"Other_B2B":CH[ch];
 function lanes(){const tabs=[["overview","All marketplaces",null],...CH.map((c,i)=>[c,c,i]),["Other",OTHER_NAME,OTHER]];
@@ -394,7 +395,7 @@ function incSeg(){return `<div class="seg" role="group" aria-label="Cancelled or
 function save(){try{localStorage.setItem("mpsales2",JSON.stringify({tab:S.tab,p:S.p,sub:S.sub,cols:S.cols,pv:S.pv,pm:S.pm,incC:S.incC,collapsed:S.collapsed,hm:S.hm}))}catch(e){}}
 function render(){lanes();periodUI();const R=range();
   const isOther=S.tab==="Other",isAll=S.tab==="overview";const ch=isAll?null:isOther?OTHER:CH.indexOf(S.tab);
-  const subs=isOther?["po"]:S.tab==="Scapia"?["drop"]:sorOn(ch)?["tot","drop","sor","po"]:["drop","sor","po"];const sub=subs.includes(S.sub[S.tab])?S.sub[S.tab]:subs[0];
+  const subs=isOther?["po"]:["Scapia","Nykaa"].includes(S.tab)?["drop"]:sorOn(ch)?["tot","drop","sor","po"]:["drop","sor","po"];const sub=subs.includes(S.sub[S.tab])?S.sub[S.tab]:subs[0];
   const sorLive=sub==="sor"&&sorOn(ch);const showF=sub==="drop"||sub==="tot"||sorLive;const b3=$("#bar3");b3.hidden=!showF;
   b3.innerHTML=sorLive?`${catFilter()}<span class="subnote">${ch===2?"Value = Amazon's Ordered Revenue, incl. GST.":ch===0?"Value = units × the selling price Myntra showed on each sale date, incl. GST.":"Myntra: units × Myntra's price that day. Amazon: Amazon's Ordered Revenue. Incl. GST."}</span>`:showF?`${catFilter()}${incSeg()}<span class="subnote">Both filters apply to every number below. Values include GST.</span>`:"";
   let h="";
@@ -426,7 +427,7 @@ function overview(R){
   const all=dropRows(R),prev=dropRows(R.prev);const a=agg(all),b=agg(prev);
   let h=tiles(a,b,R.prev.label);
   h+=`<div class="chcards">`+CH.map((c,i)=>{const x=agg(all.filter(r=>r[1]===i)),y=agg(prev.filter(r=>r[1]===i));const share=a.val?x.val/a.val*100:0;const sp=poTotals(R,i);
-    return `<button class="chcard" data-go="${c}" type="button"><div class="nm"><span class="sw" style="background:${COLORS[i]}"></span>${c}<small>${share.toFixed(0)}% of dropship</small></div><div class="big">${lakh(x.val)}</div><div class="meta"><span>${num(x.units)} units</span><span>${num(x.orders)} orders</span><span>${delta(x.val,y.val,"prior")}</span></div>${c!=="Scapia"?`<div class="meta"><span>PO billing: <b style="color:var(--ink)">${sp.n?lakh(sp.val)+" · "+sp.n+" invoice"+(sp.n>1?"s":""):"none"}</b></span></div>`:""}</button>`}).join("")+`</div>`;
+    return `<button class="chcard" data-go="${c}" type="button"><div class="nm"><span class="sw" style="background:${COLORS[i]}"></span>${c}<small>${share.toFixed(0)}% of dropship</small></div><div class="big">${lakh(x.val)}</div><div class="meta"><span>${num(x.units)} units</span><span>${num(x.orders)} orders</span><span>${delta(x.val,y.val,"prior")}</span></div>${!["Scapia","Nykaa"].includes(c)?`<div class="meta"><span>PO billing: <b style="color:var(--ink)">${sp.n?lakh(sp.val)+" · "+sp.n+" invoice"+(sp.n>1?"s":""):"none"}</b></span></div>`:""}</button>`}).join("")+`</div>`;
   const days=chartDays(R);const bd=byDay(D.drop.filter(r=>r[0]>=days[0]&&r[0]<=days[days.length-1]&&catOk(r)));
   const ser=CH.map((_,i)=>days.map(d=>agg((bd[d]||[]).filter(r=>r[1]===i))[S.tm]));
   h+=hourPanel(R,null);
@@ -572,8 +573,8 @@ function poView(R,ch){
   return h;
 }
 let CUST_SHARED=true;
-async function loadCust(){try{const r=await fetch("/api/customers");if(r.ok){const j=await r.json();S.cust={};for(const k in j.cust)S.cust[+k]=j.cust[k];CUST_SHARED=j.shared!==false}}catch(e){}}
-async function saveCust(ch,name,action){const r=await fetch("/api/customers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ch,name,action})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't save");S.cust={};for(const k in j.cust)S.cust[+k]=j.cust[k]}
+async function loadCust(){try{const r=await fetch("/api/customers");if(r.ok){const j=await r.json();S.cust={};for(const k in j.cust)S.cust[+k===4?OTHER:+k]=j.cust[k];CUST_SHARED=j.shared!==false}}catch(e){}}
+async function saveCust(ch,name,action){const r=await fetch("/api/customers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ch:ch===OTHER?4:ch,name,action})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Couldn't save");S.cust={};for(const k in j.cust)S.cust[+k===4?OTHER:+k]=j.cust[k]}
 async function addCustomer(){const inp=$("#newCust"),err=$("#custErr");const v=(inp.value||"").trim();
   const fail=m=>{err.textContent=m;err.hidden=false;inp.focus()};
   if(!v)return fail("Type a customer name first.");
